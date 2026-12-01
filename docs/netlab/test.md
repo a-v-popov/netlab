@@ -6,7 +6,8 @@
 ## Usage
 
 ```text
-usage: netlab test [-h] [-w WORKDIR] [-v] {clab,grpc,libvirt,podman}
+usage: netlab test [-h] [-w WORKDIR] [-v] [--keep-on-failure]
+                   {clab,grpc,libvirt,podman}
 
 Test virtual lab installation
 
@@ -19,6 +20,8 @@ options:
   -w WORKDIR, --work-directory WORKDIR
                         Working directory (default: test)
   -v, --verbose         Verbose logging
+  --keep-on-failure     Leave the lab and the working directory in place if
+                        the test fails
 ```
 
 You can execute these tests:
@@ -40,3 +43,12 @@ You can execute these tests:
 * Executes **netlab up** to create configuration files, start the lab, and configure network devices.
 * Destroys the lab with **netlab down**
 * Cleans up the working directory
+
+## Test Failures
+
+When **netlab up** or **netlab down** fails, or when you interrupt them with Ctrl-C, **netlab test** by default removes the lab with **netlab down --cleanup --force**, deletes the working directory, and exits with status 1:
+
+* When the standard input is a terminal, **netlab test** waits for you to press RETURN (or Ctrl-D) before starting the cleanup, giving you a chance to copy the error messages. Press Ctrl-C to leave the lab and the working directory in place.
+* When the standard input is not a terminal (for example, in a CI pipeline or a script), the cleanup starts immediately.
+
+Use the `--keep-on-failure` option to leave a failed lab and its working directory in place for inspection. **netlab test** prints the path of the working directory; to remove the lab, execute **netlab down --cleanup --force** in that directory, then delete it.

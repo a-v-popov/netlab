@@ -43,6 +43,11 @@ def test_parse(args: typing.List[str], settings: Box) -> argparse.Namespace:
     default=0,
     help='Verbose logging')
   parser.add_argument(
+    '--keep-on-failure',
+    dest='keep_on_failure',
+    action='store_true',
+    help='Leave the lab and the working directory in place if the test fails')
+  parser.add_argument(
     dest='provider',
     action='store',
     choices=list(choices),
@@ -65,22 +70,33 @@ def copy_topology(args: argparse.Namespace) -> None:
   if args.verbose:
     print("... done, moving on\n")
 
-def cleanup_force() -> None:
-  print('''
+def cleanup_banner(next_step: str) -> None:
+  print(f'''
 ==============================================================================
 The test has failed. We will try to clean up the test directory and remove it,
 but there's no guarantee that the cleanup process will succeed, in which case
 please remove the test directory manually.
 
-You might want to copy the error messages generated during the test before
-proceeding. The cleanup process will start once you press RETURN.
+{next_step}
 ==============================================================================
 ''')
-  try:
-    input('Press RETURN to continue -> ')
-  except KeyboardInterrupt:
-    print()
-    log.fatal('Aborted by user, the test directory was not cleaned up','test')
+
+def cleanup_force() -> None:
+  # Without a terminal, nobody can press RETURN: a pipe might never deliver a line,
+  # and leaving a failed lab running is worse than cleaning it up
+  if sys.stdin is not None and sys.stdin.isatty():
+    cleanup_banner('''You might want to copy the error messages generated during the test before
+proceeding. The cleanup process will start once you press RETURN.''')
+    try:
+      input('Press RETURN to continue -> ')
+    except EOFError:                              # Ctrl-D at the start of a line: same as RETURN
+      print()
+    except KeyboardInterrupt:
+      print()
+      log.fatal('Aborted by user, the test directory was not cleaned up','test')
+  else:
+    cleanup_banner('''Standard input is not a terminal; the cleanup process starts immediately.
+Use the --keep-on-failure option to keep a failed lab for inspection.''')
   log.section_header('Executing','netlab down --cleanup --force','bright_cyan')
   external_commands.run_command('netlab down --cleanup --force')
 
@@ -104,11 +120,24 @@ def cleanup_working_directory(args: argparse.Namespace, force_cleanup: bool) -> 
   if args.verbose:
     print("... done, test completed\n")
 
+def keep_failed_lab() -> typing.NoReturn:
+  workdir = os.getcwd()                           # copy_topology changed into the working directory
+  print()
+  log.info(
+    'Kept the failed lab and its working directory',
+    module='test',
+    more_hints=[
+      f'Working directory: {workdir}',
+      'To remove the lab, execute "netlab down --cleanup --force" in that directory, then delete it'])
+  sys.exit(1)
+
 def run_netlab_command(cmd: str, args: argparse.Namespace) -> typing.Any:
   try:
     return external_commands.run_command(cmd)
   except KeyboardInterrupt:
     log.error(f'User interrupted the {cmd} command',category=log.FatalError,module='test')
+    if args.keep_on_failure:
+      keep_failed_lab()
     cleanup_working_directory(args,True)
     sys.exit(1)
 
@@ -151,5 +180,9 @@ def run(cli_args: typing.List[str]) -> None:
 
   if not force_cleanup:
     log.section_header('Success',f'{args.provider} is installed and working correctly')
+  elif args.keep_on_failure:
+    keep_failed_lab()
 
   cleanup_working_directory(args,force_cleanup)
+  if force_cleanup:                               # The test failed, report it in the exit status
+    sys.exit(1)
