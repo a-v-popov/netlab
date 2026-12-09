@@ -107,6 +107,7 @@ After creating the device parameters file, you'll be able to use your device in 
 Device parameters file can also include numerous *features*. The following features control the initial device configuration; additional features are described in the developer documentation for individual modules.
 
 * **features.initial.system_mtu** -- The device supports system MTU settings
+* **features.initial.mtu_quirk** -- The [device quirk](dev-device-hooks) computes interface MTUs. _netlab_ does not copy the node MTU into interfaces or VLAN interfaces and does not remove the MTU from VLAN subinterfaces, so the interfaces carry only the MTU values specified on links, interfaces, or VLANs. The node MTU stays in the **mtu** node attribute. _netlab_ does not check the interface MTUs either; the device quirk has to check the MTU every interface will use with `check_interface_mtu` (`netsim/augment/nodes.py`).
 * **features.initial.generate_mac** -- Optional list of interface types that need configured MAC addresses. Recognized values are **ethernet** and **svi**. See Cisco IOSvL2 and EOS device definitions and configuration templates for more details.
 * **features.initial.min_mtu** -- The minimum IPv4 MTU supported by your device (the minimum IPv6 MTU cannot be lower than 1280)
 * **features.initial.max_mtu** -- The maximum MTU supported by your device (the maximum MTU cannot be higher than 9216)

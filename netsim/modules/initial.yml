@@ -1,5 +1,6 @@
 features:
   system_mtu: System-wide MTU setting
+  mtu_quirk: Device quirk computes interface MTUs
   ipv4:
     unnumbered: Unnumbered IPv4 interfaces
   ipv6:

@@ -960,6 +960,7 @@ def create_svi_interfaces(node: Box, topology: Box) -> dict:
       vlan_ifdata.ifname = strings.eval_format_args(
                               fmt=svi_name,
                               vlan=vlan_data.id,
+                              vlan_name=access_vlan,
                               bvi=vlan_data.bridge_group,
                               ifname=ifdata.ifname)
       vlan_ifdata.name = f'VLAN {access_vlan} ({vlan_data.id})'
@@ -972,7 +973,8 @@ def create_svi_interfaces(node: Box, topology: Box) -> dict:
                            (v is not True or k not in vlan_ifdata) }
       fix_vlan_mode_attribute(vlan_ifdata)
       if 'mtu' in node and 'mtu' not in vlan_ifdata and vlan_mode != 'bridge':
-        if not features.get('initial.system_mtu',False):                    # If we have node MTU on a device without system MTU
+        if not features.get('initial.system_mtu',False) and \
+           not features.get('initial.mtu_quirk',False):                     # If we have node MTU on a device without system MTU or MTU quirk
           vlan_ifdata.mtu = node.mtu                                        # ... copy node MTU to VLAN MTU on IRB interfaces
       node.interfaces.append(vlan_ifdata)                                   # ... and add SVI interface to list of node interfaces
       vlan_ifmap[access_vlan] = vlan_ifdata
@@ -1086,6 +1088,9 @@ def rename_vlan_subinterfaces(node: Box, topology: Box) -> None:
   keep_subif_attr = topology.defaults.vlan.attributes.keep_subif
 
   features = devices.get_device_features(node,topology.defaults)
+  if features.get('initial.mtu_quirk',False):                     # Device quirk handles MTU, keep it on subinterfaces
+    skip_ifattr = [ attr for attr in skip_ifattr if attr != 'mtu' ]
+
   if 'switch' in features.vlan.model:                             # No need for VLAN subinterfaces, remove non-routed vlan_member interfaces
     node.interfaces = [ intf for intf in node.interfaces \
                           if intf.type != 'vlan_member' or intf.vlan.get('mode','') == 'route' ]

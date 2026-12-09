@@ -15,6 +15,7 @@ from .. import data, providers, utils
 from ..data import append_to_list, global_vars, is_true_int
 from ..data.types import must_be_device, must_be_id, must_be_string
 from ..data.validate import get_object_attributes, validate_attributes
+from ..devices import get_device_module
 from ..devices._common import requires_plugin
 from ..modules._dataplane import extend_id_set, get_next_id, is_id_used, set_id_counter
 from ..utils import log
@@ -532,6 +533,9 @@ def augment_node_device_data(n: Box, topology: Box) -> None:
     if attr in dev_data and not attr in n:
       n[attr] = dev_data[attr]
 
+  if n.get('mtu',None) is False:              # Device MTU removed with defaults.devices.<device>.mtu: false
+    n.pop('mtu')
+
   if 'node' in defaults.devices[n.device]:    # Copy everything within device (but not provider) node dictionary into node data
     for k in defaults.devices[n.device].node.keys():
       if not k in n:
@@ -682,6 +686,34 @@ def get_node_interface(
   return None
 
 '''
+check_interface_mtu: check the effective MTU of an interface against the device MTU limits
+and the IPv6 minimum MTU
+
+The effective MTU is the MTU the interface will use, whether or not it is in the interface
+data. Called from cleanup_mtu and from device quirks that compute interface MTUs
+(features.initial.mtu_quirk), with the initial device features.
+'''
+def check_interface_mtu(node: Box, intf: Box, mtu: int, features: Box) -> None:
+  if 'max_mtu' in features and mtu > features.max_mtu:
+    log.error(
+      f'Interface MTU {mtu} on node {node.name}/{intf.ifname}({intf.name}) is higher '+\
+      f'than the maximum MTU for {node.device} ({features.max_mtu})',
+      category=log.IncorrectValue,
+      doc_url='platforms/#platform-initial-interfaces')
+  if 'min_mtu' in features and mtu < features.min_mtu:
+    log.error(
+      f'Interface MTU {mtu} on node {node.name}/{intf.ifname}({intf.name}) is lower '+\
+      f'than the minimum MTU for {node.device} ({features.min_mtu})',
+      category=log.IncorrectValue,
+      doc_url='platforms/#platform-initial-interfaces')
+  elif 'ipv6' in intf and mtu < 1280:
+    log.error(
+      f'IPv6-enabled interface {intf.ifname}({intf.name}) on node {node.name} cannot have '+\
+      f'MTU lower than 1280 (now: {mtu})',
+      category=log.IncorrectValue,
+      doc_url='links/#links-mtu')
+
+'''
 Cleanup node MTU values:
 
 * Check the minimum and maximum MTU values
@@ -692,6 +724,9 @@ Also, throw errors if:
 
 * MTU is lower than 1280 but the node uses IPv6
 * MTU is lower than min_mtu or higher than max_mtu
+
+Devices that compute interface MTUs in their quirk (features.initial.mtu_quirk) check
+the resulting interface MTUs with check_interface_mtu
 '''
 def cleanup_mtu(node: Box, topology: Box) -> None:
   features = devices.get_device_features(node,topology.defaults).initial
@@ -719,30 +754,23 @@ def cleanup_mtu(node: Box, topology: Box) -> None:
         category=log.IncorrectValue,
         doc_url='platforms/#platform-initial-interfaces')
 
+  if features.mtu_quirk:                                # Interface MTUs are final only after the device quirk
+    if not hasattr(get_device_module(node.device,topology),'device_quirks'):
+      log.error(
+        f'Device {node.device} used by node {node.name} sets features.initial.mtu_quirk ' + \
+        'but has no device quirk to compute interface MTUs',
+        category=log.IncorrectValue,
+        more_hints='A child device has to set features.initial.mtu_quirk to false or have its own device quirk',
+        doc_url='dev/devices/#dev-device-inheritance')
+    return
+
   for intf in node.interfaces:
     if 'mtu' not in intf:
       continue
     if system_mtu and intf.mtu == node.mtu:
       intf.pop('mtu',None)
       continue
-    if 'max_mtu' in features and intf.mtu > features.max_mtu:
-      log.error(
-        f'Interface MTU {intf.mtu} on node {node.name}/{intf.ifname}({intf.name}) is higher '+\
-        f'than the maximum MTU for {node.device} ({features.max_mtu})',
-        category=log.IncorrectValue,
-        doc_url='platforms/#platform-initial-interfaces')
-    if 'min_mtu' in features and intf.mtu < features.min_mtu:
-      log.error(
-        f'Interface MTU {intf.mtu} on node {node.name}/{intf.ifname}({intf.name}) is lower '+\
-        f'than the minimum MTU for {node.device} ({features.min_mtu})',
-        category=log.IncorrectValue,
-        doc_url='platforms/#platform-initial-interfaces')
-    elif 'ipv6' in intf and intf.mtu < 1280:
-      log.error(
-        f'IPv6-enabled interface {intf.ifname}({intf.name}) on node {node.name} cannot have '+\
-        f'MTU lower than 1280 (now: {intf.mtu})',
-        category=log.IncorrectValue,
-        doc_url='links/#links-mtu')
+    check_interface_mtu(node,intf,intf.mtu,features)
     if 'min_phy_mtu' in features and intf.mtu < features.min_phy_mtu:
       intf._use_ip_mtu = True
 

@@ -443,10 +443,12 @@ def add_node_interface(node: Box, ifdata: Box, defaults: Box) -> Box:
     if af in ifdata and not ifdata[af]:
       del ifdata[af]
 
-  # Handle interface/node/system MTU.
+  # Handle interface/node/system MTU if the node-level MTU is defined (node setting, lab default or device default)
+  # and the device does not handle it in its device quirk
   #
-  if node.get('mtu',None):                      # Is node-level MTU defined (node setting,lab default or device default)
-    sys_mtu = devices.get_device_features(node,defaults).initial.get('system_mtu',False)
+  initial_features = devices.get_device_features(node,defaults).initial
+  if node.get('mtu',None) and not initial_features.get('mtu_quirk',False):
+    sys_mtu = initial_features.get('system_mtu',False)
     if 'mtu' in ifdata:                         # Is MTU defined on the interface?
       if sys_mtu and node.mtu == ifdata.mtu:    # .. is it equal to node MTU?
         ifdata.pop('mtu',None)                  # .... remove interface MTU on devices that support system MTU
