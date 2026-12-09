@@ -8,6 +8,7 @@ interface_name: port{ifindex}
 loopback_interface_name: loopback{ifindex}
 loopback: false
 mtu: 1500
+implicit_mtu: 1500            # MTU of interfaces without MTU configuration
 ifindex_offset: 2
 libvirt:
   image: fortinet/fortios
@@ -78,4 +79,13 @@ features:
     caveats.mtu: caveats-fortios
     caveats.extra_loopbacks: caveats-fortios
     collect: true
+    mtu_quirk: true             # VLAN subinterface MTU cannot exceed the parent MTU
+    min_mtu: 68                 # FortiOS rejects smaller MTUs
+    max_mtu: 9500               # Largest MTU of a virtio interface; FortiOS stores larger MTUs without applying them
+  vlan:
+    model: router
+    svi_interface_name: '{f"sw{bvi}_{vlan_name}"[:15]}'   # Interface names have at most 15 characters
+    subif_name: "{ifname}.{vlan.access_id}"
+    mixed_trunk: true
+    native_routed: true
 graphite.icon: firewall

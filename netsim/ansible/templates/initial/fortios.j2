@@ -39,11 +39,21 @@ config system interface
 {%      endif %}
     next
 {%  endif %}
-{%  for interface in interfaces %}
+{#
+  Parent interfaces come before VLAN subinterfaces: FortiOS rejects a subinterface MTU larger
+  than the parent MTU. SVIs are configured in the VLAN template.
+#}
+{%  set parents = interfaces|rejectattr('parent_ifindex','defined')|rejectattr('type','equalto','svi')|list %}
+{%  for interface in parents + interfaces|selectattr('parent_ifindex','defined')|list %}
 {%  if interface.ifname != mgmt_if %}
     edit "{{ interface.ifname }}"
         set vdom "{{ vdom_traffic }}"
         set status up
+{%      if interface.parent_ifindex is defined %}
+        set type vlan
+        set interface "{{ interface.parent_ifname }}"
+        set vlanid {{ interface.vlan.access_id }}
+{%      endif %}
         set lldp-reception enable
         set lldp-transmission enable
         set allowaccess ping
@@ -55,9 +65,6 @@ config system interface
 {%      if interface.mtu is defined %}
         set mtu-override enable
         set mtu {{ interface.mtu }}
-{%      elif mtu is defined %}
-        set mtu-override enable
-        set mtu {{ mtu }}
 {%      endif %}
 {%      if interface.ipv6 is defined %}
         config ipv6

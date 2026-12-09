@@ -1,0 +1,48 @@
+{#
+  Bridged and IRB VLANs are FortiOS software switches; the initial template creates the VLAN
+  subinterfaces. FortiOS rejects an MTU on a software switch, which uses the MTU of its members.
+#}
+{% set vdom_traffic = netlab_vdom|default(vdom) %}
+{% set multi_vdom = vdom_traffic != vdom %}
+{% set svis = interfaces|selectattr('type','equalto','svi')|list %}
+{% if svis %}
+{%   if multi_vdom %}
+config global
+{%   endif %}
+config system switch-interface
+{%   for svi in svis %}
+    edit "{{ svi.ifname }}"
+        set type switch
+        set vdom "{{ vdom_traffic }}"
+{%     set members %}{% for m in interfaces if m.vlan.access|default(none) == svi.vlan.name or m.vlan.native|default(none) == svi.vlan.name %} "{{ m.ifname }}"{% endfor %}{% endset %}
+{%     if members %}
+        set member{{ members }}
+{%     endif %}
+    next
+{%   endfor %}
+end
+
+config system interface
+{%   for svi in svis if svi.ipv4 is defined or svi.ipv6 is defined %}
+    edit "{{ svi.ifname }}"
+        set vdom "{{ vdom_traffic }}"
+        set allowaccess ping
+{%     if svi.ipv4 is defined %}
+        set mode static
+        set ip {{ svi.ipv4 }}
+{%     endif %}
+{%     if svi.ipv6 is defined %}
+        config ipv6
+            set ip6-address {{ svi.ipv6|upper }}
+            set ip6-mode static
+            set ip6-allowaccess ping
+            set ip6-send-adv enable
+        end
+{%     endif %}
+    next
+{%   endfor %}
+end
+{%   if multi_vdom %}
+end
+{%   endif %}
+{% endif %}

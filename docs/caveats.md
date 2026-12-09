@@ -484,6 +484,14 @@ Device-specific parameters:
 * A FortiGate firewall does not pass any traffic by default. If you want the firewall to behave like a router after the initial configuration, set the `netlab_default_policy` node- or group variable to `True`. To create a disabled default policy, set the `netlab_default_policy.enable` variable to `False`.
 * The FortiOS initial configuration template does not set the interface type of additional loopback interfaces (**loopback** links); their configuration might fail.
 
+[VLANs](module-vlan) and interface MTU:
+
+* _netlab_ supports VLAN trunks only on physical FortiOS interfaces.
+* FortiOS implements bridged and IRB VLANs with software switches. A software switch has no MTU setting; it uses the MTU of its member interfaces.
+* A VLAN subinterface cannot have a larger MTU than its parent interface. _netlab_ raises the parent interface MTU to the largest subinterface MTU and warns you when that overrides the node MTU. It reports an error when the parent interface MTU (for example, the MTU of a native VLAN) is specified and lower than a subinterface MTU.
+* A VLAN subinterface with no requested MTU inherits its parent's MTU when the parent MTU is at or below the FortiOS default. When the parent MTU exceeds that default, _netlab_ configures the subinterface with the default MTU (1500).
+* _netlab_ configures the node MTU (default: 1500) on all physical interfaces and VLAN subinterfaces without a link, interface, or VLAN MTU. Set **defaults.devices.fortios.mtu** to *false* to leave them at the FortiOS default when you don't set the node MTU.
+
 [BGP graceful restart](plugin-bgp-session-gr) (**bgp.session** plugin):
 
 * FortiOS has no helper-only graceful restart mode: it either advertises the full restart capability or stays silent. The only valid **bgp.gr** states are therefore `enable` and `disable`; a node-level `state: helper` leaves the device default (graceful restart disabled) in place.

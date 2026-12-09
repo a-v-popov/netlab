@@ -3,6 +3,8 @@
 #
 from box import Box
 
+from ..augment import devices as a_devices
+from ..augment import nodes as a_nodes
 from ..data import removed_attributes
 from ..utils import log
 from ..utils import routing as _routing
@@ -60,6 +62,104 @@ def check_ospf_gr(node: Box) -> None:
         doc_url='caveats/#caveats-fortios')
 
 
+def explicit_mtu(node: Box, intf: Box) -> int | None:
+  """
+  MTU specified for the interface: link/interface MTU or the VLAN MTU. A node-level VLAN MTU of
+  a VLAN without a global MTU reaches only routed interfaces, so the VLAN MTU of bridged members
+  comes from node VLAN data.
+  """
+  if 'mtu' in intf:
+    return intf.mtu
+  vname = intf.get('vlan.access',None) or intf.get('vlan.native',None)
+  return None if vname is None else node.vlans[vname].get('mtu',None)
+
+
+def fix_mtu(node: Box, implicit_mtu: int) -> None:
+  """
+  Configure the requested interface MTUs within FortiOS constraints:
+
+  * A subinterface MTU cannot exceed the MTU of its parent interface
+  * A subinterface without MTU configuration follows the MTU of its parent interface
+  """
+  node_mtu = node.get('mtu',None)
+
+  def requested_mtu(intf: Box) -> int | None:
+    mtu = explicit_mtu(node,intf)
+    return mtu if mtu is not None else node_mtu
+
+  ports = { intf.ifindex: intf for intf in node.interfaces if not intf.get('virtual_interface',False) }
+  subifs: dict[int,list[Box]] = { ifindex: [] for ifindex in ports }
+  for intf in node.interfaces:
+    if 'parent_ifindex' not in intf:
+      continue
+    if intf.parent_ifindex not in subifs:
+      log.error(
+        f'VLAN subinterface {intf.ifname} on node {node.name} has a virtual parent interface',
+        log.IncorrectValue,
+        'fortios',
+        more_hints='netlab supports FortiOS VLAN trunks only on physical interfaces',
+        doc_url='caveats/#caveats-fortios')
+      continue
+    subifs[intf.parent_ifindex].append(intf)
+
+  for ifindex,parent in ports.items():
+    need = max([ mtu for mtu in map(requested_mtu,subifs[ifindex]) if mtu is not None ],default=0)
+    p_explicit = explicit_mtu(node,parent)
+    if p_explicit is not None and need > p_explicit:
+      log.error(
+        f'Interface {parent.ifname} on node {node.name} has MTU {p_explicit}, but its VLAN subinterfaces need {need}',
+        log.IncorrectValue,
+        'fortios',
+        more_hints='A FortiOS VLAN subinterface cannot have a larger MTU than its parent interface',
+        doc_url='caveats/#caveats-fortios')
+      continue
+
+    if p_explicit is None and node_mtu is not None and need > node_mtu:
+      log.warning(
+        text=f'MTU of interface {parent.ifname} on node {node.name} raised from node MTU {node_mtu} to {need}' + \
+             ' to fit its VLAN subinterfaces',
+        module='fortios',
+        doc_url='caveats/#caveats-fortios')
+
+    p_requested = requested_mtu(parent)
+    if p_requested is not None:
+      parent.mtu = max(p_requested,need)
+    elif need > implicit_mtu:
+      parent.mtu = need
+
+    for subif in subifs[ifindex]:
+      mtu = requested_mtu(subif)
+      if mtu is not None:
+        subif.mtu = mtu
+      elif parent.get('mtu',implicit_mtu) > implicit_mtu:
+        subif.mtu = implicit_mtu                                    # Keep it from following the parent MTU
+
+
+def check_mtu(node: Box, topology: Box, implicit_mtu: int) -> None:
+  """
+  Check the MTU every interface will use with the core checks, including the MTUs FortiOS
+  derives without MTU configuration
+  """
+  features = a_devices.get_device_features(node,topology.defaults).initial
+  intf_by_index = { intf.ifindex: intf for intf in node.interfaces }
+
+  def effective_mtu(intf: Box) -> int | None:
+    if intf.get('type',None) == 'svi':                              # A software switch uses the MTUs of its members;
+      members = [ m for m in node.interfaces                        # ... the smallest one covers every member in checks
+                    if intf.vlan.name in (m.get('vlan.access',None),m.get('vlan.native',None)) ]
+      return min([ mtu for mtu in map(effective_mtu,members) if mtu is not None ],default=None)
+    if 'mtu' in intf:
+      return intf.mtu
+    if 'parent_ifindex' in intf:                                    # A subinterface follows its parent MTU
+      return effective_mtu(intf_by_index[intf.parent_ifindex])
+    return None if intf.get('virtual_interface',False) else implicit_mtu
+
+  for intf in node.interfaces:
+    mtu = effective_mtu(intf)
+    if mtu is not None:
+      a_nodes.check_interface_mtu(node,intf,mtu,features)
+
+
 class FortiOS(_Quirks):
 
   @classmethod
@@ -67,3 +167,6 @@ class FortiOS(_Quirks):
     check_indirect_static_routes(node)
     check_bgp_gr_restart_time(node)
     check_ospf_gr(node)
+    implicit_mtu = a_devices.get_consolidated_device_data(node,topology.defaults).implicit_mtu
+    fix_mtu(node,implicit_mtu)
+    check_mtu(node,topology,implicit_mtu)
