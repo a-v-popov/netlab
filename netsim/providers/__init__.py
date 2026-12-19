@@ -199,6 +199,12 @@ class _Provider(Callback):
   def copy_command(self, node: Box, topology: Box, src: str, dst: str) -> list:
     return [ 'docker','cp','-q',src,f'{self.get_node_name(node.name,topology)}:{dst}' ]
 
+  """
+  Get the name of the host (Linux) interface connecting a node interface to a Linux bridge
+  """
+  def get_host_ifname(self, node: Box, topology: Box, intf: Box) -> typing.Optional[str]:
+    return None
+
   def set_tc(self, node: Box, topology: Box, intf: Box) -> None:
     n_provider = devices.get_provider(node,topology.defaults)
     log.warning(
@@ -441,6 +447,66 @@ def execute_tc_commands(topology: Box) -> None:
       if 'tc' not in intf:
         continue
       execute_node('set_tc',node=ndata,topology=topology,intf=intf)
+
+"""
+Check whether a link needs LACP: it's a LAG member (or an MLAG peer link), and LACP is not turned off on both ends
+
+The LACP settings are in the parent LAG interface. Use node interfaces to find it, the _parentindex in
+the link data is not the LAG interface index.
+"""
+def link_needs_lacp(link: Box, topology: Box) -> bool:
+  if 'lag' not in link:
+    return False
+
+  for l_intf in link.interfaces:
+    if_list = topology.nodes[l_intf.node].interfaces
+    parent = [ intf.get('lag._parentindex',None) for intf in if_list if intf.ifindex == l_intf.ifindex ]
+    lacp = [ intf.get('lag.lacp',None) for intf in if_list if intf.type == 'lag' and intf.lag.ifindex in parent ]
+    if lacp != ['off']:
+      return True
+
+  return False
+
+"""
+Enable layer-2 control-plane protocols on multi-provider P2P links
+
+The providers attach both ends of a multi-provider link to a Linux bridge, which drops some
+layer-2 control-plane protocols (for example, LACP) unless we change the settings of its ports.
+
+Other traffic is not affected, so a failure is fatal only if the link needs LACP. Try to
+configure all links before aborting the lab startup process.
+"""
+def configure_p2p_links(topology: Box) -> None:
+  from ..utils import linuxbridge
+
+  lacp_failed = False
+  for link in topology.get('links',[]):
+    if link.type != 'p2p' or len(link.provider) <= 1 or len(link.interfaces) != 2:
+      continue
+
+    node_list = [ topology.nodes[intf.node] for intf in link.interfaces ]
+    if any(node.get('unmanaged',False) for node in node_list):
+      continue
+
+    if_list = [ execute_node('get_host_ifname',node,topology,intf=intf) for node,intf in zip(node_list,link.interfaces) ]
+    if all(if_list) and all([ linuxbridge.configure_port_forwarding(ifname) for ifname in if_list ]):
+      continue
+
+    l_text = ' and '.join([ f'{intf.node}({intf.ifname})' for intf in link.interfaces ])
+    err_text = f'Cannot enable forwarding of layer-2 control-plane protocols between {l_text}'
+    if link_needs_lacp(link,topology):
+      lacp_failed = True
+      log.error(
+        text=f'{err_text}. LACP will not work',
+        module='providers',
+        skip_header=True,
+        category=log.ErrorAbort,
+        doc_url='labs/multi-provider/#multi-provider-links')
+    else:
+      log.warning(text=err_text,module='providers',doc_url='labs/multi-provider/#multi-provider-links')
+
+  if lacp_failed:
+    log.fatal('LACP does not work on links between virtual machines and containers, aborting...',module='netlab up')
 
 """
 Apply tc netem parameters to the specified interface

@@ -123,3 +123,4 @@ _netlab_ cannot recreate the container configurations. While starting the lab, y
 ### Tasks executed after the lab creation is completed
 
 * When used with *libvirt* provider, **netlab up** sets the `group_fwd_mask` for all Vagrant-created Linux bridges to [enable LLDP passthrough](https://blog.ipspace.net/2020/12/linux-bridge-lldp.html).
+* In multi-provider labs, **netlab up** configures the Linux bridge ports used by point-to-point links between virtual machines and containers to [forward LACP packets](multi-provider-links).

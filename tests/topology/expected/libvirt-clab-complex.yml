@@ -85,7 +85,7 @@ links:
   node_count: 2
   prefix:
     ipv4: 10.1.0.4/30
-  type: lan
+  type: p2p
 - _linkname: links[4]
   bridge: input_4
   interfaces:
@@ -129,6 +129,46 @@ links:
   prefix:
     ipv4: 172.16.2.0/24
   role: stub
+  type: lan
+- _linkname: links[6]
+  bridge: input_6
+  interfaces:
+  - ifindex: 4
+    ifname: GigabitEthernet0/4
+    ipv4: 10.1.0.9/30
+    node: r2
+  - ifindex: 4
+    ifname: eth4
+    ipv4: 10.1.0.10/30
+    node: r3
+  libvirt:
+    provider:
+      clab: true
+  linkindex: 6
+  node_count: 2
+  prefix:
+    ipv4: 10.1.0.8/30
+  tc:
+    delay: 10
+  type: p2p
+- _linkname: links[7]
+  bridge: br_ext
+  interfaces:
+  - ifindex: 5
+    ifname: GigabitEthernet0/5
+    ipv4: 10.1.0.13/30
+    node: r2
+  - ifindex: 5
+    ifname: eth5
+    ipv4: 10.1.0.14/30
+    node: r3
+  libvirt:
+    provider:
+      clab: true
+  linkindex: 7
+  node_count: 2
+  prefix:
+    ipv4: 10.1.0.12/30
   type: lan
 module:
 - routing
@@ -459,6 +499,38 @@ nodes:
         area: 0.0.0.0
         network_type: point-to-point
         passive: false
+      type: p2p
+    - bridge: input_6
+      ifindex: 4
+      ifname: GigabitEthernet0/4
+      ipv4: 10.1.0.9/30
+      linkindex: 6
+      name: r2 -> r3
+      neighbors:
+      - ifname: eth4
+        ipv4: 10.1.0.10/30
+        node: r3
+      ospf:
+        area: 0.0.0.0
+        network_type: point-to-point
+        passive: false
+      tc:
+        delay: 10
+      type: p2p
+    - bridge: br_ext
+      ifindex: 5
+      ifname: GigabitEthernet0/5
+      ipv4: 10.1.0.13/30
+      linkindex: 7
+      name: r2 -> r3
+      neighbors:
+      - ifname: eth5
+        ipv4: 10.1.0.14/30
+        node: r3
+      ospf:
+        area: 0.0.0.0
+        network_type: point-to-point
+        passive: false
       type: lan
     libvirt:
       cpu: 1
@@ -522,7 +594,7 @@ nodes:
         area: 0.0.0.0
         network_type: point-to-point
         passive: false
-      type: lan
+      type: p2p
     - bridge: input_4
       ifindex: 2
       ifname: eth2
@@ -558,6 +630,40 @@ nodes:
         area: 0.0.0.0
         passive: true
       role: stub
+      type: lan
+    - bridge: input_6
+      ifindex: 4
+      ifname: eth4
+      ipv4: 10.1.0.10/30
+      linkindex: 6
+      mtu: 1500
+      name: r3 -> r2
+      neighbors:
+      - ifname: GigabitEthernet0/4
+        ipv4: 10.1.0.9/30
+        node: r2
+      ospf:
+        area: 0.0.0.0
+        network_type: point-to-point
+        passive: false
+      tc:
+        delay: 10
+      type: p2p
+    - bridge: br_ext
+      ifindex: 5
+      ifname: eth5
+      ipv4: 10.1.0.14/30
+      linkindex: 7
+      mtu: 1500
+      name: r3 -> r2
+      neighbors:
+      - ifname: GigabitEthernet0/5
+        ipv4: 10.1.0.13/30
+        node: r2
+      ospf:
+        area: 0.0.0.0
+        network_type: point-to-point
+        passive: false
       type: lan
     loopback:
       ifindex: 0

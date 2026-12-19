@@ -6,7 +6,8 @@ from . import log
 """
 configure_bridge_forwarding - Enables LLDP (and some other L2 protocols) forwarding on the given Linux bridge
 
-Note that STP or LACP forwarding cannot be enabled this way (in regular Linux kernels).
+Note that STP or LACP forwarding cannot be enabled this way (in regular Linux kernels). Use
+configure_port_forwarding on all bridge ports if you need it.
 See https://interestingtraffic.nl/2017/11/21/an-oddly-specific-post-about-group_fwd_mask/ for details
 """
 def configure_bridge_forwarding(brname: str) -> bool:
@@ -18,6 +19,16 @@ def configure_bridge_forwarding(brname: str) -> bool:
     return False
   log.print_verbose( f"Enable LLDP forwarding on Linux bridge '{brname}': {status}" )
   return True
+
+"""
+configure_port_forwarding - Enable forwarding of L2 control-plane protocols received on a Linux bridge port
+
+Unlike the bridge group_fwd_mask, the port mask can include LACP. The only bit the kernel rejects is bit 1
+(Ethernet pause frames). The mask applies to received packets, so it has to be set on all bridge ports.
+"""
+def configure_port_forwarding(ifname: str) -> bool:
+  return bool(external_commands.run_command(
+      ['sudo','ip','link','set','dev',ifname,'type','bridge_slave','group_fwd_mask','0xfffd']))
 
 """
 bridge_exists - Checks whether a Linux bridge with the given name exists

@@ -211,6 +211,12 @@ class Containerlab(_Provider):
       return
     configs.deploy_container_config(node,topology,deploy_list,self)
 
+  """
+  Get the bridge side of the vEth pair. The name must match the one used in the clab.j2 template
+  """
+  def get_host_ifname(self, node: Box, topology: Box, intf: Box) -> typing.Optional[str]:
+    return f'bni{topology.defaults.get("multilab.id",0)}n{node.id}i{intf.ifindex}'
+
   def capture_command(self, node: Box, topology: Box, args: argparse.Namespace) -> list:
     cmd = strings.string_to_list(topology.defaults.netlab.capture.command)
     #

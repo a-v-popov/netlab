@@ -378,6 +378,7 @@ def start_providers(args: argparse.Namespace, topology: Box) -> None:
     _phases.run_steps(PROVIDER_STEPS,args.phases,topology,p_provider,s_provider)
 
 def post_start_lab(args: argparse.Namespace, topology: Box) -> None:
+  providers.configure_p2p_links(topology)
   if topology.get('defaults.tc.enable',True):
     providers.execute_tc_commands(topology)
 

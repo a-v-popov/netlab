@@ -58,7 +58,7 @@ links:
   - ifindex: 1
     ifname: eth1
     ipv4: 10.1.0.2/30
-    ipv6: 2001:db8:3::4/64
+    ipv6: 2001:db8:3::2/64
     node: x1
   libvirt:
     provider:
@@ -69,7 +69,7 @@ links:
     ipv4: 10.1.0.0/30
     ipv6: 2001:db8:3::/64
   role: external
-  type: lan
+  type: p2p
 - _linkname: links[2]
   bridge: input_2
   interfaces:
@@ -92,19 +92,18 @@ links:
     ipv4: 10.1.0.4/30
     ipv6: 2001:db8:3:1::/64
   role: external
-  type: lan
+  type: p2p
 - _linkname: links[3]
-  bridge: input_3
   interfaces:
   - ifindex: 2
     ifname: eth2
     ipv4: 10.1.0.9/30
-    ipv6: 2001:db8:3:2::2/64
+    ipv6: 2001:db8:3:2::1/64
     node: r2
   - ifindex: 1
     ifname: eth1
     ipv4: 10.1.0.10/30
-    ipv6: 2001:db8:3:2::3/64
+    ipv6: 2001:db8:3:2::2/64
     node: r3
   libvirt:
     provider:
@@ -114,19 +113,18 @@ links:
   prefix:
     ipv4: 10.1.0.8/30
     ipv6: 2001:db8:3:2::/64
-  type: lan
+  type: p2p
 - _linkname: links[4]
-  bridge: input_4
   interfaces:
   - ifindex: 2
     ifname: eth2
     ipv4: 10.1.0.13/30
-    ipv6: 2001:db8:3:3::3/64
+    ipv6: 2001:db8:3:3::1/64
     node: r3
   - ifindex: 1
     ifname: eth1
     ipv4: 10.1.0.14/30
-    ipv6: 2001:db8:3:3::5/64
+    ipv6: 2001:db8:3:3::2/64
     node: x2
   libvirt:
     provider:
@@ -137,7 +135,7 @@ links:
     ipv4: 10.1.0.12/30
     ipv6: 2001:db8:3:3::/64
   role: external
-  type: lan
+  type: p2p
 message: 'Use this topology to test BGP confederations on IPv4 and IPv6 EBGP sessions
 
   '
@@ -179,7 +177,7 @@ nodes:
           ipv6: true
         as: 65100
         ifindex: 1
-        ipv6: 2001:db8:3::4
+        ipv6: 2001:db8:3::2
         name: x1
         type: ebgp
       - activate:
@@ -212,10 +210,10 @@ nodes:
       neighbors:
       - ifname: eth1
         ipv4: 10.1.0.2/30
-        ipv6: 2001:db8:3::4/64
+        ipv6: 2001:db8:3::2/64
         node: x1
       role: external
-      type: lan
+      type: p2p
     - bridge: input_2
       ifindex: 2
       ifname: eth2
@@ -229,7 +227,7 @@ nodes:
         ipv6: 2001:db8:3:1::2/64
         node: r2
       role: external
-      type: lan
+      type: p2p
     loopback:
       bgp:
         advertise: true
@@ -326,24 +324,23 @@ nodes:
         ipv6: 2001:db8:3:1::1/64
         node: dut
       role: external
-      type: lan
-    - bridge: input_3
-      ifindex: 2
+      type: p2p
+    - ifindex: 2
       ifname: eth2
       ipv4: 10.1.0.9/30
-      ipv6: 2001:db8:3:2::2/64
+      ipv6: 2001:db8:3:2::1/64
       linkindex: 3
       name: r2 -> r3
       neighbors:
       - ifname: eth1
         ipv4: 10.1.0.10/30
-        ipv6: 2001:db8:3:2::3/64
+        ipv6: 2001:db8:3:2::2/64
         node: r3
       ospf:
         area: 0.0.0.0
         network_type: point-to-point
         passive: false
-      type: lan
+      type: p2p
     loopback:
       bgp:
         advertise: true
@@ -424,7 +421,7 @@ nodes:
           ipv6: true
         as: 65101
         ifindex: 2
-        ipv6: 2001:db8:3:3::5
+        ipv6: 2001:db8:3:3::2
         name: x2
         type: ebgp
       next_hop_self: true
@@ -440,37 +437,35 @@ nodes:
     hostname: clab-input-r3
     id: 3
     interfaces:
-    - bridge: input_3
-      ifindex: 1
+    - ifindex: 1
       ifname: eth1
       ipv4: 10.1.0.10/30
-      ipv6: 2001:db8:3:2::3/64
+      ipv6: 2001:db8:3:2::2/64
       linkindex: 3
       name: r3 -> r2
       neighbors:
       - ifname: eth2
         ipv4: 10.1.0.9/30
-        ipv6: 2001:db8:3:2::2/64
+        ipv6: 2001:db8:3:2::1/64
         node: r2
       ospf:
         area: 0.0.0.0
         network_type: point-to-point
         passive: false
-      type: lan
-    - bridge: input_4
-      ifindex: 2
+      type: p2p
+    - ifindex: 2
       ifname: eth2
       ipv4: 10.1.0.13/30
-      ipv6: 2001:db8:3:3::3/64
+      ipv6: 2001:db8:3:3::1/64
       linkindex: 4
       name: r3 -> x2
       neighbors:
       - ifname: eth1
         ipv4: 10.1.0.14/30
-        ipv6: 2001:db8:3:3::5/64
+        ipv6: 2001:db8:3:3::2/64
         node: x2
       role: external
-      type: lan
+      type: p2p
     loopback:
       bgp:
         advertise: true
@@ -552,7 +547,7 @@ nodes:
       ifindex: 1
       ifname: eth1
       ipv4: 10.1.0.2/30
-      ipv6: 2001:db8:3::4/64
+      ipv6: 2001:db8:3::2/64
       linkindex: 1
       name: x1 -> dut
       neighbors:
@@ -561,7 +556,7 @@ nodes:
         ipv6: 2001:db8:3::1/64
         node: dut
       role: external
-      type: lan
+      type: p2p
     loopback:
       bgp:
         advertise: true
@@ -609,7 +604,7 @@ nodes:
           ipv6: true
         as: 65000
         ifindex: 1
-        ipv6: 2001:db8:3:3::3
+        ipv6: 2001:db8:3:3::1
         name: r3
         type: ebgp
       next_hop_self: true
@@ -625,20 +620,19 @@ nodes:
     hostname: clab-input-x2
     id: 5
     interfaces:
-    - bridge: input_4
-      ifindex: 1
+    - ifindex: 1
       ifname: eth1
       ipv4: 10.1.0.14/30
-      ipv6: 2001:db8:3:3::5/64
+      ipv6: 2001:db8:3:3::2/64
       linkindex: 4
       name: x2 -> r3
       neighbors:
       - ifname: eth2
         ipv4: 10.1.0.13/30
-        ipv6: 2001:db8:3:3::3/64
+        ipv6: 2001:db8:3:3::1/64
         node: r3
       role: external
-      type: lan
+      type: p2p
     loopback:
       bgp:
         advertise: true
