@@ -37,3 +37,19 @@ _netlab_ supports the following combinations of primary/secondary virtualization
 | Primary provider | Secondary provider(s) |
 | ---------------- | --------------------- |
 | libvirt          |  clab                 |
+
+(multi-provider-links)=
+## Links Between Virtual Machines and Containers
+
+_netlab_ attaches virtual machines and containers connected to the same link to a Linux bridge. Linux bridges drop some layer-2 control-plane protocols (for example, LACP), so **netlab up** uses **tc** redirects to send the traffic on point-to-point links straight from the virtual machine interface to the container interface (and vice versa). You can still use the **[netlab capture](netlab-capture)** and **[netlab tc](netlab-tc)** commands on those links.
+
+By default, the following links use the Linux bridge without the redirects:
+
+* Links with more than two nodes or with [hosts attached to them](links-types) (unless you set the link **type** to **p2p** on a link with two nodes)
+* Links with **type** set to **lan**
+* Links using an uplink or a user-specified [**bridge**](links-bridge)
+* All links when the **defaults.providers.libvirt.p2p_bridge** parameter is set to *True*
+
+```{warning}
+**netlab up** creates the redirects between the Linux interfaces that exist when the lab is started. If you recreate a virtual machine or a container without using _netlab_ commands, it might get new Linux interfaces. The other end of the link would still send its traffic to the old interface, and the link would not work until you restart the lab.
+```

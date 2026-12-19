@@ -461,6 +461,9 @@ def check_bridge_links(topology: Box) -> None:
     if 'bridge' not in link:                                # Not a multi-provider link, we're OK
       continue
 
+    if link.type == 'p2p':                                  # Multi-provider P2P links bypass the bridge
+      continue
+
     nodes = sorted([ intf.node for intf in link.interfaces ])
     n_text = " and ".join(nodes)                            # Find the nodes attached to the link
     if n_text in err_cache:                                 # Do not create more than one warning

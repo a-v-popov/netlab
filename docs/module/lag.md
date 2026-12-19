@@ -108,7 +108,7 @@ links:
 (lag-multi-provider)=
 ### Caveat: Multi-provider Labs
 
-_netlab_ implements links between containers and virtual machines with Linux bridges that block LACP packets. Package virtual machines into [vrnetlab](clab-vrnetlab) containers to connect them to pure containers.
+LACP works on point-to-point links between containers and virtual machines because their traffic [bypasses the Linux bridge](multi-provider-links). It does not work on links that have to use a Linux bridge (for example, when you set the **defaults.providers.libvirt.p2p_bridge** parameter), as Linux bridges drop LACP packets.
 
 (lag-mlag)=
 ## Multi-chassis Link Aggregation (MLAG)

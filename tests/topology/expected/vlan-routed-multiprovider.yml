@@ -28,7 +28,7 @@ links:
   linkindex: 1
   node_count: 2
   prefix: {}
-  type: lan
+  type: p2p
   vlan:
     trunk:
       blue: {}
@@ -58,7 +58,7 @@ nodes:
       - ifname: eth1
         node: s
       subif_index: 2
-      type: lan
+      type: p2p
     - bridge_group: 1
       ifindex: 2
       ifname: Ethernet1.1
@@ -184,7 +184,7 @@ nodes:
       - ifname: Ethernet1
         node: r
       subif_index: 2
-      type: lan
+      type: p2p
     - ifindex: 2
       ifname: eth1.1001
       mtu: 1500

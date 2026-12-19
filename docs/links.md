@@ -127,8 +127,8 @@ links:
 Lab topology could contain *lan*, *p2p*, *stub*, *loopback*, *lag*, and *tunnel* links. The link type could be specified with the **type** attribute; when that attribute is missing, the link type is selected based on the number of devices connected to the link:
 
 * Single node connected to a link ⇒ *stub* or *loopback* (see below)
-* Two routers using the default virtualization provider connected to a link ⇒ *p2p*
-* All other scenarios (more than two nodes connected to a link, [hosts attached to a link](#hosts-and-default-gateways), or links with nodes using [non-default virtualization provider](labs-multi-provider)) ⇒ *lan*
+* Two routers connected to a link ⇒ *p2p*
+* All other scenarios (more than two nodes connected to a link, [hosts attached to a link](#hosts-and-default-gateways), or links between virtual machines and containers using an uplink or a user-specified [**bridge**](links-bridge)) ⇒ *lan*
 
 The only reason to change the link types for a regular link is to force a Linux bridge to be used between two *libvirt* nodes to enable [packet capture](libvirt-capture). You do have to set the link **type** attribute to create [additional loopbacks](links-loopback) and [tunnels](links-tunnel).
 
@@ -486,7 +486,7 @@ _netlab_ can configure the Linux **netem** queuing discipline to introduce link 
 * **tc.reorder** -- packet reordering percentage
 * **tc.rate** -- rate throttling (in kbps). Delays packets to emulate a fixed link speed
 
-[^tc]: This feature works with *[clab](lab-clab)* and *[libvirt](lab-libvirt)* providers. *libvirt* point-to-point links with **tc** parameters are converted to LAN links (using a Linux bridge), meaning you cannot use **tc** together with link aggregation on inter-VM links. You also cannot use the **[netlab tc](netlab-tc)** command on *libvirt* point-to-point links without **tc** parameters; they are implemented with [UDP tunnels](libvirt-capture), not Linux interfaces.
+[^tc]: This feature works with *[clab](lab-clab)* and *[libvirt](lab-libvirt)* providers. Point-to-point links between *libvirt* virtual machines with **tc** parameters are converted to LAN links (using a Linux bridge), meaning you cannot use **tc** together with link aggregation on inter-VM links. You also cannot use the **[netlab tc](netlab-tc)** command on inter-VM point-to-point links without **tc** parameters; they are implemented with [UDP tunnels](libvirt-capture), not Linux interfaces.
 
 While you could configure **tc** parameters on individual interfaces, the **netem** queuing discipline applies only to outgoing traffic. You should therefore configure **tc** parameters on links to ensure the same parameters are applied to all interfaces connected to the link.
 
@@ -501,6 +501,8 @@ Multi-access links, stub links, and links between nodes using different virtuali
 
 * *name* is the [topology name](topology-overview.md) or current directory name;
 * *N* is the link ID (position of link object in **links** list) starting with 1.
+
+Point-to-point links between virtual machines and containers [bypass the Linux bridge](multi-provider-links) unless you specify the **bridge** attribute.
 
 (links-ifname)=
 ## Changing Interface Names

@@ -199,6 +199,12 @@ class _Provider(Callback):
   def copy_command(self, node: Box, topology: Box, src: str, dst: str) -> list:
     return [ 'docker','cp','-q',src,f'{self.get_node_name(node.name,topology)}:{dst}' ]
 
+  """
+  Get the name of the host (Linux) interface connecting a node interface to a Linux bridge
+  """
+  def get_host_ifname(self, node: Box, topology: Box, intf: Box) -> typing.Optional[str]:
+    return None
+
   def set_tc(self, node: Box, topology: Box, intf: Box) -> None:
     n_provider = devices.get_provider(node,topology.defaults)
     log.warning(
@@ -443,6 +449,57 @@ def execute_tc_commands(topology: Box) -> None:
       execute_node('set_tc',node=ndata,topology=topology,intf=intf)
 
 """
+Redirect all traffic received by one Linux interface to another one (in both directions)
+
+The redirect happens before the bridge code could process the packet, so the interfaces can
+remain attached to a bridge. Remove the redirects if we cannot establish both of them, a link
+using a bridge is better than a unidirectional one.
+"""
+def tc_redirect_set(if_a: str, if_b: str) -> bool:
+  from ..cli import external_commands
+
+  def remove_redirect() -> None:
+    for intf in (if_a,if_b):
+      external_commands.run_command(
+        cmd=f'sudo tc qdisc del dev {intf} clsact',
+        ignore_errors=True,return_stdout=True,check_result=True)
+
+  remove_redirect()                                         # Start with a clean slate
+  for src,dst in ((if_a,if_b),(if_b,if_a)):
+    for cmd in (
+          f'sudo tc qdisc add dev {src} clsact',
+          f'sudo tc filter add dev {src} ingress protocol all prio 1 matchall action mirred egress redirect dev {dst}'):
+      if not external_commands.run_command(cmd):
+        remove_redirect()
+        return False
+
+  return True
+
+"""
+Connect the endpoints of multi-provider P2P links
+
+The providers attach both ends of a multi-provider link to a Linux bridge, which drops some
+layer-2 control-plane protocols (for example, LACP). Bypass the bridge on P2P links.
+"""
+def connect_p2p_links(topology: Box) -> None:
+  for link in topology.get('links',[]):
+    if link.type != 'p2p' or len(link.provider) <= 1 or len(link.interfaces) != 2:
+      continue
+
+    l_text = ' and '.join([ f'{intf.node}({intf.ifname})' for intf in link.interfaces ])
+    if_list = [ execute_node('get_host_ifname',topology.nodes[intf.node],topology,intf=intf) for intf in link.interfaces ]
+    if all(if_list) and tc_redirect_set(*if_list):
+      log.info(text=f'P2P link between {l_text}: connected {if_list[0]} with {if_list[1]}')
+      continue
+
+    log.error(
+      text=f'Cannot create a P2P link between {l_text}, the link is using a Linux bridge',
+      module='providers',
+      skip_header=True,
+      category=log.ErrorAbort,
+      doc_url='labs/multi-provider/')
+
+"""
 Apply tc netem parameters to the specified interface
 """
 NETEM_KW_MAP = {
@@ -452,14 +509,15 @@ NETEM_KW_MAP = {
 NETEM_SIMPLE_KW = [ 'loss', 'corrupt', 'duplicate', 'reorder', 'rate' ]
 
 def tc_extract_netem_parameters(qdisc: str) -> str:
-  if 'qdisc netem' not in qdisc:
+  netem = [ line for line in qdisc.split('\n') if 'qdisc netem' in line ]
+  if not netem:                                             # The interface might have other qdiscs (for example, clsact)
     return ''
 
-  if 'root refcnt' not in qdisc:
+  if 'root refcnt' not in netem[0]:
     log.error(f'Cannot parse netem qdisc parameters: {qdisc}',doc_url='links/#links-netem')
     return ''
 
-  params = qdisc.split('root refcnt')[1].strip(' \n')
+  params = netem[0].split('root refcnt')[1].strip(' \n')
   return ' '+params.split(' ',maxsplit=1)[1]
 
 def tc_netem_set(intf: str, tc_data: Box, pfx: str = '') -> typing.Union[str,bool]:

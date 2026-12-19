@@ -27,6 +27,12 @@ nodes:
 links:
 - h1-r1-r2          # multi-access link that should not turn into a P2P tunnel
 - r1-r2             # Link that has to be libvirt P2P tunnel
-- r2-r3             # P2P link that should be a LAN link
+- r2-r3             # Multi-provider P2P link using a Linux bridge
 - r3-h2             # clab-only link that does not need a Linux bridge
 - h1-r3-h2          # clab-only link that requires a Linux bridge
+- r2:               # tc parameters do not change multi-provider P2P link into a LAN link
+  r3:
+  tc.delay: 10
+- r2:               # User-specified bridge: must be a LAN link
+  r3:
+  bridge: br_ext

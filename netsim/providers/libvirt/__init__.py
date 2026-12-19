@@ -10,7 +10,7 @@ from box import Box
 
 from ...augment import devices
 from ...augment.links import get_link_by_index
-from ...cli import external_commands
+from ...cli import external_commands, is_dry_run
 from ...utils import linuxbridge, log, strings
 from .. import (
   _Provider,
@@ -26,7 +26,7 @@ from . import labops, stats
 class Libvirt(_Provider):
 
   """
-  pre_transform hook: mark multi-provider links as LAN links
+  pre_transform hook: select links that have to use a Linux bridge
   """
   def pre_transform(self, topology: Box) -> None:
     if not 'links' in topology:
@@ -55,26 +55,34 @@ class Libvirt(_Provider):
 
       * The link type is 'lan' or 'stub' (set/used elsewhere, also includes
         hosts connected to links)
-      * The libvirt.provider attribute is set (multi-provider links or external
-        connectivity)
       * The system defaults say P2P links should be modeled as bridges (used for
         traffic capture)
       * The link or any of the interfaces has the 'tc' parameter
 
       However, we should never set the link type for virtual links. Currently,
-      that would be tunnel and loopback links; cross-provider LAG member links
-      don't work (and are thus blocked) and VLAN/SVI links are created later.
+      that would be tunnel and loopback links; VLAN/SVI links are created later.
+
+      Links between virtual machines and containers always need a Linux bridge, but
+      that does not make them LAN links. We set the bridge name, and leave the link
+      type alone. The traffic on links that end up being P2P links is redirected
+      around the bridge (see connect_p2p_links in the parent module), so we cannot do
+      that if the bridge might have other ports (user-specified bridge or uplink).
       """
       if l.get('type','') in ['tunnel','loopback']:
         continue
 
-      must_be_lan = l.get('libvirt.provider',None) and 'vlan' not in l.type
-      must_be_lan = must_be_lan or (p2p_bridge and l.get('type','p2p') == 'p2p')
-      must_be_lan = must_be_lan or 'tc' in l or [ intf for intf in l.interfaces if 'tc' in intf ]
+      must_be_lan = p2p_bridge and l.get('type','p2p') == 'p2p'
+      if l.get('libvirt.provider',None):                         # Link with at least one non-libvirt node
+        must_be_lan = must_be_lan or 'bridge' in l or l.get('libvirt.uplink',None)
+        need_bridge = len({ topology.nodes[intf.node].get('provider',topology.provider) for intf in l.interfaces }) > 1
+      else:
+        must_be_lan = must_be_lan or 'tc' in l or [ intf for intf in l.interfaces if 'tc' in intf ]
+        need_bridge = False
+
       if must_be_lan:
         l.type = 'lan'
-        if not 'bridge' in l:
-          l.bridge = "%s_%d" % (topology.name[0:10],l.linkindex)
+      if (must_be_lan or need_bridge) and not 'bridge' in l:
+        l.bridge = "%s_%d" % (topology.name[0:10],l.linkindex)
 
   """
   Add default provider forwarded ports to node data
@@ -144,9 +152,6 @@ class Libvirt(_Provider):
       if 'uplink' in lv_data or 'public' in lv_data:                # Is this an uplink?
         labops.check_uplink_name(link)                              # ... check it has a valid interface name
         link.pop('bridge',None)                                     # ... remove bridge name (there's no bridge)
-
-      if link.type != 'lan':                                        # Multi-provider links are always LAN links
-        continue
 
       if len(link.provider) <= 1:                                   # Skip single-provider links
         continue
@@ -318,6 +323,18 @@ class Libvirt(_Provider):
           doc_url='labs/libvirt/#libvirt-capture' if hint == 'capture' else 'links/#links-netem')
       return None
 
+    return self.get_network_tap(node,topology,network=intf.bridge,exit_on_error=exit_on_error)
+
+  """
+  Get the tap interface connecting a VM to the specified libvirt network
+  """
+  def get_network_tap(
+        self,
+        node: Box,
+        topology: Box,
+        network: str,
+        exit_on_error: bool = True) -> typing.Optional[str]:
+
     domiflist = external_commands.run_command(
                   ['virsh','domiflist',f'{topology.name}_{node.name}'],
                   check_result=True,
@@ -335,15 +352,35 @@ class Libvirt(_Provider):
       intf_data = strings.string_to_list(intf_line)
       if len(intf_data) != 5:
         continue
-      if intf_data[2] == intf.bridge:
+      if intf_data[2] == network:
         return intf_data[0]
 
     log.error(
-      f'Cannot find the interface on node {node.name} attached to libvirt network {intf.bridge}',
+      f'Cannot find the interface on node {node.name} attached to libvirt network {network}',
       category=log.FatalError,
       module='libvirt',
       skip_header=True,
       exit_on_error=exit_on_error)
+    return None
+
+  """
+  Get the tap interface connecting a VM to a Linux bridge. The name is known only after the VM
+  has been started (and might change when it's restarted), so we cannot save it in the topology
+
+  Use the node interface data to get the libvirt network name (post_start_lab changes the link bridge
+  name into Linux bridge name). Find the node interface with its ifindex, as the device quirks can
+  change the interface name in the node data.
+  """
+  def get_host_ifname(self, node: Box, topology: Box, intf: Box) -> typing.Optional[str]:
+    if is_dry_run():
+      ifname = f'{topology.defaults.providers.libvirt.vifprefix}_{node.name}_{intf.ifindex}'
+      print(f"DRY RUN: Assuming Linux interface {ifname} for node {node.name} interface {intf.ifname}")
+      return ifname
+
+    for n_intf in node.interfaces:
+      if n_intf.ifindex == intf.ifindex and 'bridge' in n_intf:
+        return self.get_network_tap(node,topology,network=n_intf.bridge,exit_on_error=False)
+
     return None
 
   def capture_command(self, node: Box, topology: Box, args: argparse.Namespace) -> typing.Optional[list]:

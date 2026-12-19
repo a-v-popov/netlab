@@ -24,7 +24,7 @@ links:
   node_count: 2
   prefix:
     ipv4: 10.1.0.0/30
-  type: lan
+  type: p2p
 - _linkname: links[2]
   bridge: input_2
   interfaces:
@@ -45,7 +45,7 @@ links:
   prefix:
     ipv4: 10.1.0.4/30
   role: backup
-  type: lan
+  type: p2p
 - _linkname: links[3]
   bridge: input_3
   interfaces:
@@ -124,7 +124,7 @@ nodes:
       - ifname: eth1
         ipv4: 10.1.0.2/30
         node: r2
-      type: lan
+      type: p2p
     - bridge: input_2
       ifindex: 2
       ifname: eth2
@@ -136,7 +136,7 @@ nodes:
         ipv4: 10.1.0.6/30
         node: r2
       role: backup
-      type: lan
+      type: p2p
     - ifindex: 20000
       ifname: Tunnel0
       ipv4: 10.1.0.9/30
@@ -221,7 +221,7 @@ nodes:
       - ifname: eth1
         ipv4: 10.1.0.1/30
         node: r1
-      type: lan
+      type: p2p
     - bridge: input_2
       ifindex: 2
       ifname: eth2
@@ -233,7 +233,7 @@ nodes:
         ipv4: 10.1.0.5/30
         node: r1
       role: mobile
-      type: lan
+      type: p2p
     - ifindex: 20000
       ifname: Tunnel0
       ipv4: 10.1.0.10/30
