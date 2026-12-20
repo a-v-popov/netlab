@@ -199,12 +199,6 @@ class _Provider(Callback):
   def copy_command(self, node: Box, topology: Box, src: str, dst: str) -> list:
     return [ 'docker','cp','-q',src,f'{self.get_node_name(node.name,topology)}:{dst}' ]
 
-  """
-  Get the name of the host (Linux) interface connecting a node interface to a Linux bridge
-  """
-  def get_host_ifname(self, node: Box, topology: Box, intf: Box) -> typing.Optional[str]:
-    return None
-
   def set_tc(self, node: Box, topology: Box, intf: Box) -> None:
     n_provider = devices.get_provider(node,topology.defaults)
     log.warning(
@@ -473,10 +467,16 @@ Enable layer-2 control-plane protocols on multi-provider P2P links
 The providers attach both ends of a multi-provider link to a Linux bridge, which drops some
 layer-2 control-plane protocols (for example, LACP) unless we change the settings of its ports.
 
+The providers create the bridge ports (VM taps, container vEth interfaces) when they start the
+nodes, so we can configure them only after all providers have started. By then, the libvirt
+post_start_lab hook has replaced the libvirt network name in link.bridge with the Linux bridge
+name, and the bridge of a P2P link should have exactly two ports: the link endpoints.
+
 Other traffic is not affected, so a failure is fatal only if the link needs LACP. Try to
 configure all links before aborting the lab startup process.
 """
 def configure_p2p_links(topology: Box) -> None:
+  from ..cli import is_dry_run
   from ..utils import linuxbridge
 
   lacp_failed = False
@@ -488,12 +488,19 @@ def configure_p2p_links(topology: Box) -> None:
     if any(node.get('unmanaged',False) for node in node_list):
       continue
 
-    if_list = [ execute_node('get_host_ifname',node,topology,intf=intf) for node,intf in zip(node_list,link.interfaces) ]
-    if all(if_list) and all([ linuxbridge.configure_port_forwarding(ifname) for ifname in if_list ]):
+    brname = link.get('bridge','')
+    if is_dry_run():
+      print(f'DRY RUN: Enable forwarding of layer-2 control-plane protocols on the ports of Linux bridge {brname}')
+      continue
+
+    p_list = linuxbridge.bridge_ports(brname) if brname else []
+    if len(p_list) == 2 and all([ linuxbridge.configure_port_forwarding(port) for port in p_list ]):
       continue
 
     l_text = ' and '.join([ f'{intf.node}({intf.ifname})' for intf in link.interfaces ])
     err_text = f'Cannot enable forwarding of layer-2 control-plane protocols between {l_text}'
+    if len(p_list) != 2:
+      err_text += f' (Linux bridge {brname} has {len(p_list)} ports instead of two)'
     if link_needs_lacp(link,topology):
       lacp_failed = True
       log.error(

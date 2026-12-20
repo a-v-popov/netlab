@@ -1,4 +1,5 @@
 import os
+import typing
 
 from ..cli import external_commands
 from . import log
@@ -29,6 +30,15 @@ Unlike the bridge group_fwd_mask, the port mask can include LACP. The only bit t
 def configure_port_forwarding(ifname: str) -> bool:
   return bool(external_commands.run_command(
       ['sudo','ip','link','set','dev',ifname,'type','bridge_slave','group_fwd_mask','0xfffd']))
+
+"""
+bridge_ports - Returns the interfaces attached to a Linux bridge (an empty list if the bridge does not exist)
+"""
+def bridge_ports(brname: str) -> typing.List[str]:
+  try:
+    return sorted(os.listdir(f'/sys/class/net/{brname}/brif'))
+  except OSError:
+    return []
 
 """
 bridge_exists - Checks whether a Linux bridge with the given name exists

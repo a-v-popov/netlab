@@ -10,7 +10,7 @@ from box import Box
 
 from ...augment import devices
 from ...augment.links import get_link_by_index
-from ...cli import external_commands, is_dry_run
+from ...cli import external_commands
 from ...utils import linuxbridge, log, strings
 from .. import (
   _Provider,
@@ -323,18 +323,6 @@ class Libvirt(_Provider):
           doc_url='labs/libvirt/#libvirt-capture' if hint == 'capture' else 'links/#links-netem')
       return None
 
-    return self.get_network_tap(node,topology,network=intf.bridge,exit_on_error=exit_on_error)
-
-  """
-  Get the tap interface connecting a VM to the specified libvirt network
-  """
-  def get_network_tap(
-        self,
-        node: Box,
-        topology: Box,
-        network: str,
-        exit_on_error: bool = True) -> typing.Optional[str]:
-
     domiflist = external_commands.run_command(
                   ['virsh','domiflist',f'{topology.name}_{node.name}'],
                   check_result=True,
@@ -352,35 +340,15 @@ class Libvirt(_Provider):
       intf_data = strings.string_to_list(intf_line)
       if len(intf_data) != 5:
         continue
-      if intf_data[2] == network:
+      if intf_data[2] == intf.bridge:
         return intf_data[0]
 
     log.error(
-      f'Cannot find the interface on node {node.name} attached to libvirt network {network}',
+      f'Cannot find the interface on node {node.name} attached to libvirt network {intf.bridge}',
       category=log.FatalError,
       module='libvirt',
       skip_header=True,
       exit_on_error=exit_on_error)
-    return None
-
-  """
-  Get the tap interface connecting a VM to a Linux bridge. The name is known only after the VM
-  has been started (and might change when it's restarted), so we cannot save it in the topology
-
-  Use the node interface data to get the libvirt network name (post_start_lab changes the link bridge
-  name into Linux bridge name). Find the node interface with its ifindex, as the device quirks can
-  change the interface name in the node data.
-  """
-  def get_host_ifname(self, node: Box, topology: Box, intf: Box) -> typing.Optional[str]:
-    if is_dry_run():
-      ifname = f'{topology.defaults.providers.libvirt.vifprefix}_{node.name}_{intf.ifindex}'
-      print(f"DRY RUN: Assuming Linux interface {ifname} for node {node.name} interface {intf.ifname}")
-      return ifname
-
-    for n_intf in node.interfaces:
-      if n_intf.ifindex == intf.ifindex and 'bridge' in n_intf:
-        return self.get_network_tap(node,topology,network=n_intf.bridge,exit_on_error=False)
-
     return None
 
   def capture_command(self, node: Box, topology: Box, args: argparse.Namespace) -> typing.Optional[list]:
