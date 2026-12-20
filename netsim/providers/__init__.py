@@ -462,10 +462,12 @@ def link_needs_lacp(link: Box, topology: Box) -> bool:
   return False
 
 """
-Enable layer-2 control-plane protocols on multi-provider P2P links
+Enable layer-2 control-plane protocols on P2P links using Linux bridges
 
-The providers attach both ends of a multi-provider link to a Linux bridge, which drops some
-layer-2 control-plane protocols (for example, LACP) unless we change the settings of its ports.
+A P2P link should behave like a cable, but a Linux bridge drops some layer-2 control-plane
+protocols (for example, LACP) unless we change the settings of its ports. At the moment, only
+the links between VMs and containers are P2P links with a bridge: libvirt turns its own links
+with a bridge into LAN links, and containerlab uses vEth pairs for P2P links.
 
 The providers create the bridge ports (VM taps, container vEth interfaces) when they start the
 nodes, so we can configure them only after all providers have started. By then, the libvirt
@@ -481,19 +483,19 @@ def configure_p2p_links(topology: Box) -> None:
 
   lacp_failed = False
   for link in topology.get('links',[]):
-    if link.type != 'p2p' or len(link.provider) <= 1 or len(link.interfaces) != 2:
+    if link.type != 'p2p' or 'bridge' not in link or len(link.interfaces) != 2:
       continue
 
     node_list = [ topology.nodes[intf.node] for intf in link.interfaces ]
     if any(node.get('unmanaged',False) for node in node_list):
       continue
 
-    brname = link.get('bridge','')
+    brname = link.bridge
     if is_dry_run():
       print(f'DRY RUN: Enable forwarding of layer-2 control-plane protocols on the ports of Linux bridge {brname}')
       continue
 
-    p_list = linuxbridge.bridge_ports(brname) if brname else []
+    p_list = linuxbridge.bridge_ports(brname)
     if len(p_list) == 2 and all([ linuxbridge.configure_port_forwarding(port) for port in p_list ]):
       continue
 
