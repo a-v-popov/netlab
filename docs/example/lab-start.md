@@ -75,7 +75,7 @@ Once the checks are complete, **netlab up**:
 
 * Records the lab instance (with its directory) in the [_netlab_ status file](tutorial-find-lab) and creates the `netlab.lock` file in the current directory
 * Executes the provider-specific preparation tasks, for example, creating the Linux bridges for multi-access links or the *libvirt* management network ([more details](netlab-up-provider))
-* Starts the lab devices with the provider-specific command (`containerlab deploy` for *clab*, `vagrant up` for *libvirt*). In a [multi-provider lab](labs-multi-provider), it starts the secondary provider (usually *containerlab*) after the primary one.
+* Starts the lab devices with the provider-specific command (`containerlab deploy` for *clab*, `vagrant up` for *libvirt*). In a [multi-provider lab](labs-multi-provider), it starts the secondary provider (usually *containerlab*) before the primary one, as the virtual machines [connect to the interfaces and bridges](multi-provider-links) used by the containers.
 * Configures [link impairment](links-netem) if needed
 
 ### Configuring the Lab Devices

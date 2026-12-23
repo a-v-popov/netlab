@@ -82,6 +82,11 @@ class Containerlab(_Provider):
         labops.create_linux_bridge(brname)
     labops.load_kmods(topology,self.provider)
 
+  def post_start_lab(self, topology: Box) -> None:
+    for link in topology.links:                               # Find the vEth pairs connecting containers with VMs
+      if f'{self.provider}.host_ifname' in link:              # ... and keep the host IPv6 stack off those links
+        labops.disable_host_ipv6(link[self.provider].host_ifname)
+
   def pre_stop_lab(self, topology: Box) -> None:
     labops.set_clab_runtime(topology)
 

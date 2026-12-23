@@ -26,7 +26,7 @@ from . import labops, stats
 class Libvirt(_Provider):
 
   """
-  pre_transform hook: mark multi-provider links as LAN links
+  pre_transform hook: select links that have to use a Linux bridge
   """
   def pre_transform(self, topology: Box) -> None:
     if not 'links' in topology:
@@ -55,22 +55,27 @@ class Libvirt(_Provider):
 
       * The link type is 'lan' or 'stub' (set/used elsewhere, also includes
         hosts connected to links)
-      * The libvirt.provider attribute is set (multi-provider links or external
-        connectivity)
       * The system defaults say P2P links should be modeled as bridges (used for
         traffic capture)
       * The link or any of the interfaces has the 'tc' parameter
 
+      The links with non-libvirt nodes (they have the libvirt.provider attribute)
+      never use UDP tunnels. P2P links between VMs and containers use vEth pairs
+      (see pre_output_transform) and can have 'tc' parameters. These links have to
+      be LAN links only if they use an uplink or a user-specified bridge.
+
       However, we should never set the link type for virtual links. Currently,
-      that would be tunnel and loopback links; cross-provider LAG member links
-      don't work (and are thus blocked) and VLAN/SVI links are created later.
+      that would be tunnel and loopback links; VLAN/SVI links are created later.
       """
       if l.get('type','') in ['tunnel','loopback']:
         continue
 
-      must_be_lan = l.get('libvirt.provider',None) and 'vlan' not in l.type
-      must_be_lan = must_be_lan or (p2p_bridge and l.get('type','p2p') == 'p2p')
-      must_be_lan = must_be_lan or 'tc' in l or [ intf for intf in l.interfaces if 'tc' in intf ]
+      must_be_lan = p2p_bridge and l.get('type','p2p') == 'p2p'
+      if l.get('libvirt.provider',None):
+        if 'vlan' not in l.get('type',''):
+          must_be_lan = must_be_lan or 'bridge' in l or l.get('libvirt.uplink',None)
+      else:
+        must_be_lan = must_be_lan or 'tc' in l or [ intf for intf in l.interfaces if 'tc' in intf ]
       if must_be_lan:
         l.type = 'lan'
         if not 'bridge' in l:
@@ -145,16 +150,14 @@ class Libvirt(_Provider):
         labops.check_uplink_name(link)                              # ... check it has a valid interface name
         link.pop('bridge',None)                                     # ... remove bridge name (there's no bridge)
 
-      if link.type != 'lan':                                        # Multi-provider links are always LAN links
+      if not labops.is_clab_link(link):                             # Skip links that are not connecting VMs with containers
         continue
 
-      if len(link.provider) <= 1:                                   # Skip single-provider links
-        continue
-
-      if 'clab' in link.provider:                                   # Find links with clab subprovider
-        link.node_count = 999                                       # ... and fake link count to force clab to use a bridge
-        if 'libvirt' in link.provider:                              # If the link uses libvirt provider
-          link.clab.external_bridge = True                          # ... then the Linux bridge will be create by vagrant-libvirt
+      host_ifname = labops.get_host_ifname(link,topology)
+      if host_ifname:                                               # P2P link: containerlab creates a vEth pair with one end
+        link.clab.host_ifname = host_ifname                         # ... in the host namespace
+      elif link.type == 'lan':
+        link.node_count = 999                                       # Fake link count to force clab to use a bridge
 
     for node in topology.nodes.values():                            # Now find P2P tunnel links and create interface data needed for Vagrantfile
       for intf in node.interfaces:
@@ -172,6 +175,14 @@ class Libvirt(_Provider):
 
         if 'bridge' in link:                                        # Copy link bridge name into interface for P2P links
           intf.bridge = link.bridge                                 # that became stubs due to unmanaged node removal
+
+        if labops.is_clab_link(link) and 'uplink' not in link.get('libvirt',{}):
+          if 'host_ifname' in link.clab:                            # P2P link with a container: connect the VM directly to the
+            intf.libvirt.type = 'veth'                              # ... host end of the vEth pair (created by containerlab)
+            intf.libvirt.public = 'passthrough'
+            intf.libvirt.uplink = link.clab.host_ifname
+          elif 'bridge' in link:                                    # LAN link with containers: use the Linux bridge created by
+            intf.libvirt.type = 'bridge'                            # ... netlab before the containers are started
 
         if 'libvirt' in link:                                       # Do we have libvirt-specific data on the link?
           intf.libvirt = link.libvirt + intf.libvirt                # ... then add it to the interface data
@@ -215,6 +226,8 @@ class Libvirt(_Provider):
     #  Let's re-create it if missing!
     os.environ["LIBVIRT_DEFAULT_URI"] = "qemu:///system"            # Create system-wide libvirt networks
     labops.create_vagrant_network(topology)
+    if topology.libvirt.providers:                                  # Secondary providers are started before the VMs
+      labops.start_vagrant_network(topology)                        # ... and need a working management network
     labops.create_vagrant_batches(topology)
 
   def pre_stop_lab(self, topology: Box) -> None:
@@ -224,15 +237,17 @@ class Libvirt(_Provider):
   def post_start_lab(self, topology: Box) -> None:
     log.print_verbose('libvirt lab has started, fixing Linux bridges')
     os.environ["LIBVIRT_DEFAULT_URI"] = "qemu:///system"            # post-start can run in another process (netlab up --phase)
-    mgmt_bridge = labops.get_linux_bridge_name(topology.addressing.mgmt._network or labops.LIBVIRT_MANAGEMENT_NETWORK_NAME)
-    if mgmt_bridge:
-      topology.addressing.mgmt._bridge = mgmt_bridge
-
     for l in topology.links:
+      if 'clab.host_ifname' in l:                                   # P2P link with a container, no bridge to fix
+        labops.enable_macvtap_multicast(l)
+        continue
+
       brname = l.get('bridge',None)
       if not brname:                                                # Link not using a Linux bridge
         continue
       if not 'libvirt' in l.provider:                               # Not a libvirt link, skip it
+        continue
+      if labops.is_clab_link(l):                                    # The bridge was created and configured by netlab
         continue
 
       if log.debug_active('libvirt'):
@@ -306,7 +321,11 @@ class Libvirt(_Provider):
         exit_on_error: bool = True) -> typing.Optional[str]:
 
     intf = [ intf for intf in node.interfaces if intf.ifname == ifname ][0]
-    if intf.get('libvirt.type',None) == 'tunnel' or 'bridge' not in intf:
+    if_source = intf.get('libvirt.uplink',None) or intf.get('bridge',None)
+    if not if_source:                                               # Snapshot file does not contain vEth names, find the link
+      link = get_link_by_index(topology,intf.get('linkindex',0))    # ... and get the vEth name from link data
+      if_source = labops.get_host_ifname(link,topology) if link else None
+    if intf.get('libvirt.type',None) == 'tunnel' or not if_source:
       if report_error:
         log.error(
           f'Cannot perform {op} on libvirt point-to-point links',
@@ -335,11 +354,11 @@ class Libvirt(_Provider):
       intf_data = strings.string_to_list(intf_line)
       if len(intf_data) != 5:
         continue
-      if intf_data[2] == intf.bridge:
+      if intf_data[2] == if_source:
         return intf_data[0]
 
     log.error(
-      f'Cannot find the interface on node {node.name} attached to libvirt network {intf.bridge}',
+      f'Cannot find the interface on node {node.name} attached to {if_source}',
       category=log.FatalError,
       module='libvirt',
       skip_header=True,

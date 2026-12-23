@@ -365,17 +365,23 @@ def pre_start_lab(args: argparse.Namespace, topology: Box) -> None:
   if not is_dry_run():
     _status.lock_directory()
 
-  log.section_header('Starting',f'{topology.provider} nodes')
+  p_provider = topology.provider
+  log.section_header('Preparing' if topology[p_provider].providers else 'Starting',f'{p_provider} nodes')
   _hooks.run_cli_hooks(topology,'up',f'pre_start_lab')
 
 def start_providers(args: argparse.Namespace, topology: Box) -> None:
   p_provider = topology.provider
-  _phases.run_steps(PROVIDER_STEPS,args.phases,topology,p_provider,None)
+  s_providers = topology[p_provider].providers
+  _phases.run_steps(PROVIDER_STEPS[:1],args.phases,topology,p_provider,None)
 
-  for s_provider in topology[p_provider].providers:
+  for s_provider in s_providers:
     log.section_header('Starting',f'{s_provider} nodes')
     recreate_secondary_config(topology,p_provider,s_provider)
     _phases.run_steps(PROVIDER_STEPS,args.phases,topology,p_provider,s_provider)
+
+  if s_providers:
+    log.section_header('Starting',f'{p_provider} nodes')
+  _phases.run_steps(PROVIDER_STEPS[1:],args.phases,topology,p_provider,None)
 
 def post_start_lab(args: argparse.Namespace, topology: Box) -> None:
   if topology.get('defaults.tc.enable',True):
@@ -438,8 +444,10 @@ def validate_lab(args: argparse.Namespace, topology: Box) -> None:
     sys.exit(1)
 
 """
-The provider steps are executed for every provider, starting with the primary one. The phases
-can split them only in a lab with a single provider.
+The provider steps are executed for every provider. The pre-start step of the primary provider
+creates the shared infrastructure (for example, the management network). The secondary providers
+are started next, as they create the links (vEth pairs and Linux bridges) the primary provider
+connects to. The phases can split these steps only in a lab with a single provider.
 """
 PROVIDER_PHASES = [ 'pre-start', 'start', 'post-start' ]
 PROVIDER_STEPS = [

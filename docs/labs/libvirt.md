@@ -162,7 +162,7 @@ The new Vagrant box will be copied into the *libvirt* storage pool the next time
 (libvirt-capture)=
 ### Packet Capture
 
-The *libvirt* point-to-point UDP tunnels are not implemented as Linux interfaces, making it impossible to start packet capture on the VM interfaces attached to point-to-point tunnels. The VMs must be connected to Linux bridges for the **[netlab capture](netlab-capture)** command to work.
+The *libvirt* point-to-point UDP tunnels are not implemented as Linux interfaces, making it impossible to start packet capture on the VM interfaces attached to point-to-point tunnels. The VMs must be connected to Linux bridges or [containers](multi-provider-links) for the **[netlab capture](netlab-capture)** command to work.
 
 Add **type: lan** to a point-to-point link between two virtual machines to change its implementation into a Linux bridge. You can also set the **defaults.providers.libvirt.p2p_bridge** parameter to *True* if you don't want to use UDP tunnels for point-to-point links (see [](defaults-topology) and [](defaults-user-file) for more information on changing system defaults).
 

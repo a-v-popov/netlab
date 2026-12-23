@@ -55,8 +55,8 @@ def parse_phases(phase: str, valid: typing.List[str], command: str) -> typing.Li
 
 """
 The provider steps of a lab with more than one provider must be executed together. The
-secondary providers are started after the primary one (and stopped before it), so there's
-more than one provider start (or stop) command to split around.
+secondary providers are started and stopped before the primary one, so there's more than one
+provider start (or stop) command to split around.
 """
 def check_provider_phases(topology: Box, phases: typing.List[str], p_phases: typing.List[str], command: str) -> None:
   if not topology[topology.provider].providers:

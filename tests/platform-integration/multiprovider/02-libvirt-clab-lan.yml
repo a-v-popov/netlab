@@ -31,7 +31,7 @@ links:
   r2:               # multi-access link that should not turn into a P2P tunnel
   ospf.network_type: point-to-point
 - r1-r2             # Link that has to be libvirt P2P tunnel
-- r2-r3             # P2P link that should be a LAN link
+- r2-r3             # Multi-provider P2P link using a vEth pair
 - h2-r3-h3          # clab-only link that requires a Linux bridge
 
 validate:

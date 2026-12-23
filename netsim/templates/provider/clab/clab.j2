@@ -115,7 +115,8 @@ topology:
 {%     endfor %}
 {%   else %}
 {#
-    point-to-point link between two containers
+    point-to-point link between two containers, or between a container and a virtual machine
+    (in which case the other end of the vEth pair stays in the host namespace)
 #}
   - endpoints:
 {%     for n in nodes.values() if not (n.unmanaged|default(False)) %}
@@ -124,6 +125,9 @@ topology:
     - "{{ n.name }}:{{ clab.name|default(nl.ifname) }}"
 {%       endfor %}
 {%     endfor %}
+{%     if l_clab.host_ifname is defined %}
+    - "host:{{ l_clab.host_ifname }}"
+{%     endif %}
 {%   endif %}
 {% else %}
 {#

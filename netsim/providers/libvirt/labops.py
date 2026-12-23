@@ -4,6 +4,7 @@
 
 import ipaddress
 import os
+import pathlib
 import re
 import tempfile
 import typing
@@ -155,6 +156,80 @@ def create_vagrant_network(topology: typing.Optional[Box] = None) -> None:
     os.remove(net_template)
 
   return
+
+def start_vagrant_network(topology: Box) -> None:
+  """
+  Start the management network and find the name of its Linux bridge
+
+  Vagrant starts the management network when it starts the first VM. That's too late for the
+  secondary providers: containerlab has to connect the containers to the management bridge.
+  """
+  mgmt = topology.addressing.mgmt
+  mgmt_net = mgmt._network or LIBVIRT_MANAGEMENT_NETWORK_NAME
+  net_list = external_commands.run_command(
+    ['virsh','net-list','--name'],check_result=True,return_stdout=True)       # Active networks
+  if not isinstance(net_list,str) or mgmt_net not in net_list.split():
+    if not external_commands.run_command(['virsh','net-start',mgmt_net],check_result=True):
+      log.fatal(f'Cannot start libvirt management network {mgmt_net}',module='libvirt')
+
+  mgmt_bridge = get_linux_bridge_name(mgmt_net)
+  if mgmt_bridge:
+    mgmt._bridge = mgmt_bridge
+
+def is_clab_link(link: Box) -> bool:
+  """
+  Is this a link between virtual machines and containers?
+  """
+  return 'libvirt' in link.provider and 'clab' in link.provider
+
+def get_host_ifname(link: Box, topology: Box) -> typing.Optional[str]:
+  """
+  Get the name of the host end of the vEth pair used on a P2P link between a VM and a container.
+  Returns None for all other links.
+
+  The name is based on the container node ID and interface index, and uses the same format
+  as the interfaces containerlab attaches to Linux bridges (see clab.j2 for details)
+  """
+  if link.type != 'p2p' or len(link.interfaces) != 2:
+    return None
+
+  p_map = { devices.get_provider(topology.nodes[intf.node],topology.defaults): intf for intf in link.interfaces }
+  if set(p_map) != { 'libvirt', 'clab' }:
+    return None
+
+  c_intf = p_map['clab']
+  lab_id = topology.get('defaults.multilab.id',0)
+  return f'bni{lab_id}n{topology.nodes[c_intf.node].id}i{c_intf.ifindex}'
+
+def enable_macvtap_multicast(link: Box) -> None:
+  """
+  Make the MACVTAP interface used on a P2P link between a VM and a container receive all multicasts
+
+  A MACVTAP interface drops the multicast packets sent to groups it does not know about. The Vagrantfile
+  tells libvirt to copy the VM receive filters to it (trust_guest_rx_filters), but that works only for
+  virtio NICs. Without this setting, VMs using other NICs (for example, e1000) would not receive routing
+  protocol hellos or LACP packets.
+
+  Libvirt selects the MACVTAP interface name when the node name is too long, so we have to find the
+  interface attached to the host end of the vEth pair.
+  """
+  host_ifname = link.clab.host_ifname
+  if is_dry_run():
+    print(f"DRY RUN: Enable multicast reception on MACVTAP interface attached to {host_ifname}")
+    return
+
+  tap_list = [ path.name.replace('upper_','',1) for path in pathlib.Path(f'/sys/class/net/{host_ifname}').glob('upper_*') ]
+  if len(tap_list) == 1 and external_commands.run_command(
+        ['sudo','ip','link','set','dev',tap_list[0],'allmulticast','on']):
+    return
+
+  log.error(
+    f'Cannot enable multicast reception on {link._linkname} (Linux interface {host_ifname})',
+    category=log.ErrorAbort,
+    more_hints='Routing protocols and LACP will not work on this link',
+    module='libvirt',
+    skip_header=True,
+    doc_url='labs/multi-provider/#multi-provider-links')
 
 def get_linux_bridge_name(virsh_bridge: str) -> typing.Optional[str]:
   if is_dry_run():

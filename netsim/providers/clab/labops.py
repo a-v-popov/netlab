@@ -47,6 +47,20 @@ def destroy_linux_bridge( brname: str ) -> bool:
   log.print_verbose( f"Delete Linux bridge '{brname}': {status}" )
   return True
 
+'''
+disable_host_ipv6: Disable IPv6 on the host end of a vEth pair
+
+A vEth pair between a container and a virtual machine should behave like a cable. Without this
+setting, the host would have a link-local address on the link and could listen to the router
+advertisements sent by lab devices.
+'''
+def disable_host_ipv6(ifname: str) -> None:
+  status = external_commands.run_command(
+      ['sudo','sh','-c',f'echo 1 >/proc/sys/net/ipv6/conf/{ifname}/disable_ipv6'],
+      ignore_errors=True,check_result=True,return_stdout=True)
+  if status is False:                                       # Not fatal: the link works, or the host does not use IPv6
+    log.print_verbose(f'Cannot disable IPv6 on {ifname}')
+
 _OVS_OK: bool = False
 def check_ovs_installation() -> None:
   global _OVS_OK

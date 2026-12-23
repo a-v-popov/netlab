@@ -37,7 +37,7 @@ The draft of this documentation was written by AI.
 | **done** | Lab status, `netlab.lock` timestamp, warnings, usage statistics | post-start |
 | **validate** | **netlab validate** | validate |
 
-The provider steps are executed for every virtualization provider, starting with the primary one. Before the provider steps of a secondary provider, **netlab up** recreates its configuration file (when needed).
+The provider steps are executed for every virtualization provider. In a lab with more than one provider, **netlab up** executes the **provider-pre-start** step of the primary provider, all provider steps of the secondary providers, and finally the **provider-start** and **provider-post-start** steps of the primary provider. Before the provider steps of a secondary provider, **netlab up** recreates its configuration file (when needed).
 
 Without the `--phase` parameter, **netlab up** executes all phases apart from **validate**. The `--no-config` flag removes the **config** phase, the `--no-tools` flag removes the **tools** phase, and the `--validate` flag adds the **validate** phase.
 

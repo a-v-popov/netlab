@@ -1,14 +1,33 @@
 {#
-  Bridge-based private network
+  Bridge-based private network, MACVTAP interface, or a connection to an existing Linux bridge
 #}
 {% set ifname = defaults.providers.libvirt.vifprefix + "_" + name + "_" + l.ifindex|string %}
 {% set pubnet = l.libvirt.public|default('') if 'libvirt' in l else '' %}
+{#
+  The interfaces and bridges used on links with containers exist only while the containers are
+  running. Vagrant checks them on every command, so we have to hide them from the commands that
+  must work without them (for example, when cleaning up after a server reboot)
+#}
+{% set clab_link = 'libvirt' in l and l.libvirt.type|default('') in ['veth','bridge'] %}
+{% if clab_link %}
+    unless ["destroy","halt","status"].include?(VAGRANT_COMMAND)
+{% endif %}
 {% if pubnet %}
     {{ name }}.vm.network :public_network,
                   :mode => "{{ pubnet }}",
 {%   if 'uplink' in l.libvirt %}
                   :dev => "{{ l.libvirt.uplink }}",
 {%   endif %}
+{%   if clab_link %}
+{#     Copy the MAC address and multicast groups used by the VM to the MACVTAP interface (virtio only) #}
+                  :libvirt__trust_guest_rx_filters => true,
+{%   endif %}
+{% elif clab_link %}
+    {{ name }}.vm.network :public_network,
+                  :type => "bridge",
+                  :mode => "bridge",
+                  :dev => "{{ l.bridge }}",
+                  :libvirt__mtu => 9500,
 {% else %}
     {{ name }}.vm.network :private_network,
 
@@ -28,4 +47,7 @@
 {% endif %}
                   :autostart => true,
                   :auto_config => false
+{% if clab_link %}
+    end
+{% endif %}
 

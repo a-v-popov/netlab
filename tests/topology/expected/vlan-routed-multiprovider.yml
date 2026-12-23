@@ -6,7 +6,6 @@ libvirt:
     clab: true
 links:
 - _linkname: links[1]
-  bridge: input_1
   interfaces:
   - ifindex: 1
     ifname: eth1
@@ -28,7 +27,7 @@ links:
   linkindex: 1
   node_count: 2
   prefix: {}
-  type: lan
+  type: p2p
   vlan:
     trunk:
       blue: {}
@@ -48,8 +47,7 @@ nodes:
     device: eos
     id: 1
     interfaces:
-    - bridge: input_1
-      ifindex: 1
+    - ifindex: 1
       ifname: Ethernet1
       linkindex: 1
       mac_address: caf0.0001.0001
@@ -58,7 +56,7 @@ nodes:
       - ifname: eth1
         node: s
       subif_index: 2
-      type: lan
+      type: p2p
     - bridge_group: 1
       ifindex: 2
       ifname: Ethernet1.1
@@ -174,8 +172,7 @@ nodes:
     hostname: clab-input-s
     id: 2
     interfaces:
-    - bridge: input_1
-      ifindex: 1
+    - ifindex: 1
       ifname: eth1
       linkindex: 1
       mtu: 1500
@@ -184,7 +181,7 @@ nodes:
       - ifname: Ethernet1
         node: r
       subif_index: 2
-      type: lan
+      type: p2p
     - ifindex: 2
       ifname: eth1.1001
       mtu: 1500

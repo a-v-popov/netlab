@@ -6,7 +6,6 @@ libvirt:
     clab: true
 links:
 - _linkname: links[1]
-  bridge: input_1
   interfaces:
   - ifindex: 1
     ifname: eth1
@@ -24,9 +23,8 @@ links:
   node_count: 2
   prefix:
     ipv4: 10.1.0.0/30
-  type: lan
+  type: p2p
 - _linkname: links[2]
-  bridge: input_2
   interfaces:
   - ifindex: 2
     ifname: eth2
@@ -45,7 +43,7 @@ links:
   prefix:
     ipv4: 10.1.0.4/30
   role: backup
-  type: lan
+  type: p2p
 - _linkname: links[3]
   bridge: input_3
   interfaces:
@@ -113,8 +111,7 @@ nodes:
     hostname: clab-input-r1
     id: 1
     interfaces:
-    - bridge: input_1
-      ifindex: 1
+    - ifindex: 1
       ifname: eth1
       ipv4: 10.1.0.1/30
       linkid: uplink
@@ -124,9 +121,8 @@ nodes:
       - ifname: eth1
         ipv4: 10.1.0.2/30
         node: r2
-      type: lan
-    - bridge: input_2
-      ifindex: 2
+      type: p2p
+    - ifindex: 2
       ifname: eth2
       ipv4: 10.1.0.5/30
       linkindex: 2
@@ -136,7 +132,7 @@ nodes:
         ipv4: 10.1.0.6/30
         node: r2
       role: backup
-      type: lan
+      type: p2p
     - ifindex: 20000
       ifname: Tunnel0
       ipv4: 10.1.0.9/30
@@ -210,8 +206,7 @@ nodes:
     device: none
     id: 2
     interfaces:
-    - bridge: input_1
-      ifindex: 1
+    - ifindex: 1
       ifname: eth1
       ipv4: 10.1.0.2/30
       linkid: uplink
@@ -221,9 +216,8 @@ nodes:
       - ifname: eth1
         ipv4: 10.1.0.1/30
         node: r1
-      type: lan
-    - bridge: input_2
-      ifindex: 2
+      type: p2p
+    - ifindex: 2
       ifname: eth2
       ipv4: 10.1.0.6/30
       linkindex: 2
@@ -233,7 +227,7 @@ nodes:
         ipv4: 10.1.0.5/30
         node: r1
       role: mobile
-      type: lan
+      type: p2p
     - ifindex: 20000
       ifname: Tunnel0
       ipv4: 10.1.0.10/30

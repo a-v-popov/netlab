@@ -117,8 +117,8 @@ _netlab_ cannot recreate the container configurations. While starting the lab, y
 
 ### Tasks executed before the lab is started
 
-* When used with *clab* provider, **netlab up** creates Open vSwitch bridges or standard Linux bridges needed to implement multi-access networks.
-* When used with *libvirt* provider, **netlab up** creates the *vagrant-libvirt* management network
+* When used with *clab* provider, **netlab up** creates Open vSwitch bridges or standard Linux bridges needed to implement multi-access networks, including the networks [connecting containers and virtual machines](multi-provider-links).
+* When used with *libvirt* provider, **netlab up** creates the *vagrant-libvirt* management network. In multi-provider labs, it also starts that network before starting the containers.
 
 ### Tasks executed after the lab creation is completed
 

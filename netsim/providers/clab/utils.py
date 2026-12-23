@@ -14,11 +14,10 @@ from ...utils import log
 
 def list_bridges( topology: Box, provider: str ) -> typing.Set[str]:
   '''
-  list_bridges: return a set of all internal bridges clab would have to create. This
-  function is not used if clab is not a primary provider and skips all bridges that
-  the customer previously created.
+  list_bridges: return a set of all bridges netlab has to create before starting the
+  containers, including the bridges used by links between containers and virtual machines
   '''
-  return { l.bridge for l in topology.links if l.bridge and l.node_count > 2 and not 'external_bridge' in l[provider] }
+  return { l.bridge for l in topology.links if l.bridge and l.node_count > 2 }
 
 def add_clab_exec(node: Box, gvar: str, topology: Box, provider: str) -> None:
   '''
