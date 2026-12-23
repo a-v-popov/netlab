@@ -141,7 +141,7 @@ _netlab_ checks whether the number of nodes attached to a link matches the link 
 
 The number of nodes attached to a link that does not have a [**pool** parameter](links-custom-pools) influences the [address prefix pool](addressing.md) used to assign IPv4 and IPv6 prefixes to the link and the node addressing:
 
-* Prefixes assigned to point-to-point link between two routers are taken from *p2p* pool. The first node specified on the link gets the lower address (.1); the other gets the higher one (.2). The default addressing setup uses /30 IPv4 prefixes and /64 IPv6 prefixes.
+* Prefixes assigned to point-to-point link between two routers are taken from *p2p* pool. The node whose name comes first in alphabetical order gets the lower address (.1); the other gets the higher one (.2). The default addressing setup uses /30 IPv4 prefixes and /64 IPv6 prefixes.
 * Prefixes assigned to stub links (links with a single router and no hosts) get a prefix from the *stub* pool when your lab topology includes its definition.
 * In all other cases, _netlab_ assigns link prefixes from the *lan* pool. The host portion of the IP address on large-enough prefixes is the [node ID](nodes.md#augmenting-node-data). When faced with a non-VLAN prefix that would not accommodate the highest ID of a node connected to the link, *netlab* uses [sequential IP address allocation](addressing-tutorial-lan-links).
 

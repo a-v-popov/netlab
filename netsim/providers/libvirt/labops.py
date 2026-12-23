@@ -15,7 +15,7 @@ from ...augment import devices
 from ...cli import external_commands, is_dry_run
 from ...data import get_box, types
 from ...utils import files as _files
-from ...utils import log, strings
+from ...utils import linuxbridge, log, strings
 
 LIBVIRT_MANAGEMENT_NETWORK_NAME  = "vagrant-libvirt"
 LIBVIRT_MANAGEMENT_BRIDGE_NAME   = "libvirt-mgmt"
@@ -166,15 +166,80 @@ def start_vagrant_network(topology: Box) -> None:
   """
   mgmt = topology.addressing.mgmt
   mgmt_net = mgmt._network or LIBVIRT_MANAGEMENT_NETWORK_NAME
-  net_list = external_commands.run_command(
-    ['virsh','net-list','--name'],check_result=True,return_stdout=True)       # Active networks
-  if not isinstance(net_list,str) or mgmt_net not in net_list.split():
-    if not external_commands.run_command(['virsh','net-start',mgmt_net],check_result=True):
-      log.fatal(f'Cannot start libvirt management network {mgmt_net}',module='libvirt')
-
+  start_libvirt_network(mgmt_net)
   mgmt_bridge = get_linux_bridge_name(mgmt_net)
   if mgmt_bridge:
     mgmt._bridge = mgmt_bridge
+
+def list_libvirt_networks(*args: str) -> typing.List[str]:
+  net_list = external_commands.run_command(['virsh','net-list','--name',*args],check_result=True,return_stdout=True)
+  return net_list.split() if isinstance(net_list,str) else []
+
+def start_libvirt_network(net_name: str) -> None:
+  if net_name in list_libvirt_networks():
+    return
+  if not external_commands.run_command(['virsh','net-start',net_name],check_result=True):
+    log.fatal(f'Cannot start libvirt network {net_name}',module='libvirt')
+
+def configure_network_bridge(brname: str) -> None:
+  """
+  Enable LLDP forwarding and disable STP on the Linux bridge of a libvirt network
+  """
+  if not linuxbridge.configure_bridge_forwarding(brname):
+    log.error(f"Cannot set forwarding mask on Linux bridge {brname}")
+    return
+  if not external_commands.run_command(['sudo','ip','link','set','dev',brname,'type','bridge','stp_state','0']):
+    log.error(f"Cannot disable STP on Linux bridge {brname}")
+    return
+  log.print_verbose(f"... disabled STP on {brname}")
+
+def prepare_shared_network(link: Box) -> None:
+  """
+  Prepare the bridge of a LAN link between VMs and containers before the containers are started
+
+  The link bridge is a Linux bridge unless the link uses an existing libvirt network (libvirt.permanent
+  is set). In that case, containers have to be connected to the Linux bridge used by that network.
+  """
+  net_name = link.bridge
+  if 'external_bridge' not in link.get('clab',{}):
+    if not is_dry_run() and not linuxbridge.bridge_exists(net_name) and net_name in list_libvirt_networks('--all'):
+      log.warning(
+        text=f'{link._linkname} uses a new Linux bridge {net_name}, not the libvirt network with the same name',
+        more_hints='Set libvirt.permanent link attribute to use an existing libvirt network',
+        module='libvirt',
+        doc_url='labs/multi-provider/#multi-provider-links')
+    return
+
+  if not is_dry_run() and net_name not in list_libvirt_networks('--all'):
+    log.fatal(
+      f'Libvirt network {net_name} used by {link._linkname} does not exist',
+      module='libvirt',
+      more_hints='Create the network, or remove libvirt.permanent link attribute to use a Linux bridge',
+      doc_url='labs/multi-provider/#multi-provider-links')
+
+  start_libvirt_network(net_name)
+  linux_bridge = get_linux_bridge_name(net_name)
+  if not linux_bridge:
+    log.fatal(f'Cannot connect containers to libvirt network {net_name}: it has no Linux bridge',module='libvirt')
+
+  link.bridge = linux_bridge
+  configure_network_bridge(linux_bridge)
+
+def check_clab_uplink(link: Box, topology: Box) -> None:
+  """
+  An uplink set only for containers would leave the VMs connected to the same link without a connection
+  """
+  if not link.get('clab',{}).get('uplink',None) or link.get('libvirt',{}).get('uplink',None):
+    return
+  if not [ intf for intf in link.interfaces if topology.nodes[intf.node].get('provider','libvirt') == 'libvirt' ]:
+    return
+
+  log.error(
+    f'Cannot use clab.uplink on {link._linkname}: the link connects containers and virtual machines',
+    category=log.IncorrectAttr,
+    more_hints='Use libvirt.uplink to connect virtual machines and containers to an external interface',
+    module='libvirt',
+    doc_url='labs/multi-provider/#multi-provider-links')
 
 def is_clab_link(link: Box) -> bool:
   """
@@ -201,7 +266,35 @@ def get_host_ifname(link: Box, topology: Box) -> typing.Optional[str]:
   lab_id = topology.get('defaults.multilab.id',0)
   return f'bni{lab_id}n{topology.nodes[c_intf.node].id}i{c_intf.ifindex}'
 
-def enable_macvtap_multicast(link: Box) -> None:
+def get_vm_node(link: Box, topology: Box) -> Box:
+  """
+  Get the virtual machine connected to a P2P link between a VM and a container
+  """
+  return next(
+    topology.nodes[intf.node] for intf in link.interfaces
+      if devices.get_provider(topology.nodes[intf.node],topology.defaults) == 'libvirt')
+
+def get_running_vm_links(topology: Box, get_name: typing.Callable) -> typing.List[Box]:
+  """
+  Get the P2P links between containers and virtual machines that are already running
+  """
+  p2p_links = [ l for l in topology.links if 'host_ifname' in l.get('clab',{}) ]
+  if not p2p_links or is_dry_run():
+    return []
+
+  vm_list = external_commands.run_command(['virsh','list','--name'],check_result=True,return_stdout=True)
+  running = vm_list.split() if isinstance(vm_list,str) else []
+  return [ l for l in p2p_links if get_name(get_vm_node(l,topology).name,topology) in running ]
+
+def find_macvtap(host_ifname: str) -> typing.Optional[str]:
+  """
+  Find the MACVTAP interface attached to the host end of a vEth pair. Libvirt selects the interface
+  name when the node name is too long, so we have to use sysfs data.
+  """
+  tap_list = [ path.name.replace('upper_','',1) for path in pathlib.Path(f'/sys/class/net/{host_ifname}').glob('upper_*') ]
+  return tap_list[0] if len(tap_list) == 1 else None
+
+def enable_macvtap_multicast(link: Box, topology: Box) -> bool:
   """
   Make the MACVTAP interface used on a P2P link between a VM and a container receive all multicasts
 
@@ -210,26 +303,41 @@ def enable_macvtap_multicast(link: Box) -> None:
   virtio NICs. Without this setting, VMs using other NICs (for example, e1000) would not receive routing
   protocol hellos or LACP packets.
 
-  Libvirt selects the MACVTAP interface name when the node name is too long, so we have to find the
-  interface attached to the host end of the vEth pair.
+  Returns False if the link does not work
   """
   host_ifname = link.clab.host_ifname
   if is_dry_run():
     print(f"DRY RUN: Enable multicast reception on MACVTAP interface attached to {host_ifname}")
-    return
+    return True
 
-  tap_list = [ path.name.replace('upper_','',1) for path in pathlib.Path(f'/sys/class/net/{host_ifname}').glob('upper_*') ]
-  if len(tap_list) == 1 and external_commands.run_command(
-        ['sudo','ip','link','set','dev',tap_list[0],'allmulticast','on']):
-    return
+  vm_node = get_vm_node(link,topology)
+  tap_name = find_macvtap(host_ifname)
+  if not tap_name:
+    log.error(
+      f'Virtual machine {vm_node.name} is not connected to {link._linkname} (Linux interface {host_ifname})',
+      category=log.ErrorAbort,
+      more_hints="Use 'netlab down' followed by 'netlab up' to restart the lab",
+      module='libvirt',
+      skip_header=True,
+      doc_url='labs/multi-provider/#multi-provider-links')
+    return False
+
+  if external_commands.run_command(['sudo','ip','link','set','dev',tap_name,'allmulticast','on']):
+    return True
+
+  err_text = f'Cannot enable multicast reception on {link._linkname} (Linux interface {tap_name})'
+  if vm_node.get('libvirt.nic_model_type','virtio') == 'virtio':    # Not a problem: libvirt copies the VM receive filters
+    log.warning(text=err_text,module='libvirt')
+    return True
 
   log.error(
-    f'Cannot enable multicast reception on {link._linkname} (Linux interface {host_ifname})',
+    err_text,
     category=log.ErrorAbort,
-    more_hints='Routing protocols and LACP will not work on this link',
+    more_hints=f'Node {vm_node.name} would not receive multicast packets (including LACP and most routing protocols)',
     module='libvirt',
     skip_header=True,
     doc_url='labs/multi-provider/#multi-provider-links')
+  return False
 
 def get_linux_bridge_name(virsh_bridge: str) -> typing.Optional[str]:
   if is_dry_run():

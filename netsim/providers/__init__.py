@@ -230,6 +230,13 @@ class _Provider(Callback):
           l[s_name].uplink = l[p_name].uplink
 
   """
+  Can the primary provider use the already-running nodes of a secondary provider? Called when
+  starting a multi-provider lab, returns True if the secondary nodes should not be (re)started
+  """
+  def keep_secondary_nodes(self, topology: Box, s_provider: str) -> bool:
+    return False
+
+  """
   Generic provider pre-output transform: remove loopback links
   """
   def pre_output_transform(self, topology: Box) -> None:

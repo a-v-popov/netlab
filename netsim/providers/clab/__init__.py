@@ -75,28 +75,33 @@ class Containerlab(_Provider):
     log.print_verbose('pre-start hook for Containerlab - create any bridges and load kernel modules')
     labops.set_clab_runtime(topology)
 
+    owner = labops.get_bridge_owner(topology)
     for brname in utils.list_bridges(topology,self.provider):
       if labops.use_ovs_bridge(topology):
-        labops.create_ovs_bridge(brname)
+        status = labops.create_ovs_bridge(brname,owner)
       else:
-        labops.create_linux_bridge(brname)
+        status = labops.create_linux_bridge(brname,owner)
+      if not status:
+        log.fatal(f'Cannot create bridge {brname}',module='clab',doc_url='links/#links-bridge')
     labops.load_kmods(topology,self.provider)
 
   def post_start_lab(self, topology: Box) -> None:
     for link in topology.links:                               # Find the vEth pairs connecting containers with VMs
-      if f'{self.provider}.host_ifname' in link:              # ... and keep the host IPv6 stack off those links
-        labops.disable_host_ipv6(link[self.provider].host_ifname)
+      host_ifname = link.get(self.provider,{}).get('host_ifname',None)
+      if host_ifname:                                         # ... and keep the host IPv6 stack off those links
+        labops.disable_host_ipv6(host_ifname)
 
   def pre_stop_lab(self, topology: Box) -> None:
     labops.set_clab_runtime(topology)
 
   def post_stop_lab(self, topology: Box) -> None:
     log.print_verbose('post-stop hook for Containerlab, cleaning up any bridges')
+    owner = labops.get_bridge_owner(topology)
     for brname in utils.list_bridges(topology,self.provider):
       if labops.use_ovs_bridge(topology):
-        labops.destroy_ovs_bridge(brname)
+        labops.destroy_ovs_bridge(brname,owner)
       else:
-        labops.destroy_linux_bridge(brname)
+        labops.destroy_linux_bridge(brname,owner)
 
   def health_check(self, nodeset: list, topology: Box) -> None:
     timeout = topology.defaults.providers.clab.get('healthy_timeout',0)

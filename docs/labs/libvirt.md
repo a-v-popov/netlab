@@ -203,7 +203,7 @@ To attach lab devices to existing *libvirt* virtual networks:
 * Set the link **bridge** attribute to the name of an existing network.
 * Set the link **libvirt.permanent** attribute to **True** to tell *vagrant-libvirt* plugin it should not destroy the network on shutdown.
 
-You can use this functionality to attach lab devices to public networks or networks extended with VXLAN transport.
+You can use this functionality to attach lab devices to public networks or networks extended with VXLAN transport. In [multi-provider labs](multi-provider-links), you can also use it on links between virtual machines and containers, but the *libvirt* network must exist before you start the lab.
 
 ```{warning}
 **vagrant destroy** command will crash if it tries to destroy an existing non-persistent *libvirt* network, stopping the **netlab down** procedure. Rerun the **netlab down** command to complete the lab shutdown/cleanup process.

@@ -1,0 +1,5 @@
+IncorrectAttr in libvirt: Cannot use clab.uplink on links[1]: the link connects containers and virtual machines
+... Use libvirt.uplink to connect virtual machines and containers to an external
+... interface
+... See also: https://netlab.tools/labs/multi-provider/#multi-provider-links
+Fatal error in netlab: Cannot proceed beyond this point due to errors, exiting

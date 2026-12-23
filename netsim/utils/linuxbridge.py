@@ -1,4 +1,5 @@
 import os
+import pathlib
 
 from ..cli import external_commands
 from . import log
@@ -26,3 +27,14 @@ The kernel creates the 'bridge' sysfs directory only for bridge interfaces
 """
 def bridge_exists(brname: str) -> bool:
   return os.path.isdir(f'/sys/class/net/{brname}/bridge')
+
+"""
+bridge_owner - Return the owner netlab stored in the interface alias when it created the bridge
+
+Returns an empty string for bridges that do not exist or were not created by netlab
+"""
+def bridge_owner(brname: str) -> str:
+  try:
+    return pathlib.Path(f'/sys/class/net/{brname}/ifalias').read_text().strip()
+  except OSError:
+    return ''

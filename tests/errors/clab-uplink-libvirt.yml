@@ -1,0 +1,16 @@
+message: |
+  An uplink of a link between a virtual machine and a container has to be set
+  for the primary provider
+
+provider: libvirt
+defaults.device: eos
+
+nodes:
+  r1:
+  r2:
+    provider: clab
+
+links:
+- r1:
+  r2:
+  clab.uplink: eth0

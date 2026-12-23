@@ -44,6 +44,7 @@ class Libvirt(_Provider):
 
     p2p_bridge = topology.defaults.get('providers.libvirt.p2p_bridge',False)
     for l in topology.links:
+      labops.check_clab_uplink(l,topology)
       if l.get('libvirt.uplink',None):                           # Set 'public' attribute if the link has an uplink
         if not 'public' in l.libvirt:                            # ... but no 'public' libvirt attr
           l.libvirt.public = 'bridge'                            # ... default mode is bridge (MACVTAP)
@@ -153,11 +154,14 @@ class Libvirt(_Provider):
       if not labops.is_clab_link(link):                             # Skip links that are not connecting VMs with containers
         continue
 
+      link.setdefault('clab',{})
       host_ifname = labops.get_host_ifname(link,topology)
       if host_ifname:                                               # P2P link: containerlab creates a vEth pair with one end
         link.clab.host_ifname = host_ifname                         # ... in the host namespace
       elif link.type == 'lan':
         link.node_count = 999                                       # Fake link count to force clab to use a bridge
+        if 'bridge' in link and lv_data.get('permanent',False):     # The link uses an existing libvirt network
+          link.clab.external_bridge = True                          # ... so netlab must not create its bridge
 
     for node in topology.nodes.values():                            # Now find P2P tunnel links and create interface data needed for Vagrantfile
       for intf in node.interfaces:
@@ -177,11 +181,12 @@ class Libvirt(_Provider):
           intf.bridge = link.bridge                                 # that became stubs due to unmanaged node removal
 
         if labops.is_clab_link(link) and 'uplink' not in link.get('libvirt',{}):
+          intf.setdefault('libvirt',{})
           if 'host_ifname' in link.clab:                            # P2P link with a container: connect the VM directly to the
             intf.libvirt.type = 'veth'                              # ... host end of the vEth pair (created by containerlab)
             intf.libvirt.public = 'passthrough'
             intf.libvirt.uplink = link.clab.host_ifname
-          elif 'bridge' in link:                                    # LAN link with containers: use the Linux bridge created by
+          elif 'bridge' in link and 'external_bridge' not in link.clab:   # LAN link with containers: use the Linux bridge created by
             intf.libvirt.type = 'bridge'                            # ... netlab before the containers are started
 
         if 'libvirt' in link:                                       # Do we have libvirt-specific data on the link?
@@ -228,18 +233,42 @@ class Libvirt(_Provider):
     labops.create_vagrant_network(topology)
     if topology.libvirt.providers:                                  # Secondary providers are started before the VMs
       labops.start_vagrant_network(topology)                        # ... and need a working management network
+      for link in topology.links:
+        if labops.is_clab_link(link) and 'bridge' in link:          # ... and the bridges of existing libvirt networks
+          labops.prepare_shared_network(link)
     labops.create_vagrant_batches(topology)
 
   def pre_stop_lab(self, topology: Box) -> None:
     log.print_verbose('pre-stop hook for libvirt')
     os.environ["VAGRANT_DEFAULT_PROVIDER"] = "libvirt"              # Force Vagrant to use libvirt as the provider
 
+  """
+  A restarted container gets new vEth pairs, and the running VMs lose their P2P links with it. Do not
+  restart containers when resuming a lab with running VMs, or give up if the links are already broken.
+  """
+  def keep_secondary_nodes(self, topology: Box, s_provider: str) -> bool:
+    if s_provider != 'clab':
+      return False
+
+    vm_links = labops.get_running_vm_links(topology,self.get_node_name)
+    broken = [ l._linkname for l in vm_links if not labops.find_macvtap(l.clab.host_ifname) ]
+    if broken:
+      log.fatal(
+        'Running virtual machines have lost their links with containers',
+        module='libvirt',
+        more_data=[ f'Broken links: {", ".join(broken)}' ],
+        more_hints="Use 'netlab down' followed by 'netlab up' to restart the lab",
+        doc_url='labs/multi-provider/#multi-provider-links')
+
+    return bool(vm_links)
+
   def post_start_lab(self, topology: Box) -> None:
     log.print_verbose('libvirt lab has started, fixing Linux bridges')
     os.environ["LIBVIRT_DEFAULT_URI"] = "qemu:///system"            # post-start can run in another process (netlab up --phase)
+    broken_links = False
     for l in topology.links:
-      if 'clab.host_ifname' in l:                                   # P2P link with a container, no bridge to fix
-        labops.enable_macvtap_multicast(l)
+      if 'host_ifname' in l.get('clab',{}):                         # P2P link with a container, no bridge to fix
+        broken_links = not labops.enable_macvtap_multicast(l,topology) or broken_links
         continue
 
       brname = l.get('bridge',None)
@@ -247,7 +276,7 @@ class Libvirt(_Provider):
         continue
       if not 'libvirt' in l.provider:                               # Not a libvirt link, skip it
         continue
-      if labops.is_clab_link(l):                                    # The bridge was created and configured by netlab
+      if labops.is_clab_link(l):                                    # The bridge was configured before starting containers
         continue
 
       if log.debug_active('libvirt'):
@@ -259,14 +288,10 @@ class Libvirt(_Provider):
 
       l.bridge = linux_bridge
       log.print_verbose(f"... network {brname} maps into {linux_bridge}")
-      if not linuxbridge.configure_bridge_forwarding(linux_bridge):
-        log.error(f"Cannot set forwarding mask on Linux bridge {linux_bridge}")
-        continue
-      if not external_commands.run_command(
-          ['sudo','ip','link','set','dev',linux_bridge,'type','bridge','stp_state','0']):
-        log.error(f"Cannot disable STP on Linux bridge {linux_bridge}")
-        continue
-      log.print_verbose(f"... disabled STP on {linux_bridge}")
+      labops.configure_network_bridge(linux_bridge)
+
+    if broken_links:
+      log.fatal('Some links between virtual machines and containers do not work, aborting',module='libvirt')
 
   def get_lab_status(self,collect_status: dict) -> Box:
     return stats.get_lab_status(collect_status)
@@ -324,7 +349,8 @@ class Libvirt(_Provider):
     if_source = intf.get('libvirt.uplink',None) or intf.get('bridge',None)
     if not if_source:                                               # Snapshot file does not contain vEth names, find the link
       link = get_link_by_index(topology,intf.get('linkindex',0))    # ... and get the vEth name from link data
-      if_source = labops.get_host_ifname(link,topology) if link else None
+      if link:                                                      # ... or the bridge name when the peer is unmanaged
+        if_source = labops.get_host_ifname(link,topology) or link.get('bridge',None)
     if intf.get('libvirt.type',None) == 'tunnel' or not if_source:
       if report_error:
         log.error(

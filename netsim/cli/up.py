@@ -376,8 +376,12 @@ def start_providers(args: argparse.Namespace, topology: Box) -> None:
 
   for s_provider in s_providers:
     log.section_header('Starting',f'{s_provider} nodes')
+    s_steps = PROVIDER_STEPS
+    if providers.get_provider_module(topology,p_provider).call('keep_secondary_nodes',topology,s_provider):
+      log.info(f'Running {p_provider} nodes are connected to {s_provider} nodes, not restarting {s_provider} nodes')
+      s_steps = [ step for step in PROVIDER_STEPS if step.name != 'provider-start' ]
     recreate_secondary_config(topology,p_provider,s_provider)
-    _phases.run_steps(PROVIDER_STEPS,args.phases,topology,p_provider,s_provider)
+    _phases.run_steps(s_steps,args.phases,topology,p_provider,s_provider)
 
   if s_providers:
     log.section_header('Starting',f'{p_provider} nodes')

@@ -15,9 +15,12 @@ from ...utils import log
 def list_bridges( topology: Box, provider: str ) -> typing.Set[str]:
   '''
   list_bridges: return a set of all bridges netlab has to create before starting the
-  containers, including the bridges used by links between containers and virtual machines
+  containers, including the bridges used by links between containers and virtual machines.
+  It skips the bridges of existing libvirt networks (marked with 'external_bridge').
   '''
-  return { l.bridge for l in topology.links if l.bridge and l.node_count > 2 }
+  return {
+    l.bridge for l in topology.links
+      if l.get('bridge',None) and l.node_count > 2 and not l.get(provider,{}).get('external_bridge',False) }
 
 def add_clab_exec(node: Box, gvar: str, topology: Box, provider: str) -> None:
   '''

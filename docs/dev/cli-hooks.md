@@ -63,6 +63,10 @@ For example, you could run `netlab initial --ready` after the containerlab has s
 defaults.netlab.up.post_start_clab: netlab initial --ready
 ```
 
+```{warning}
+In [multi-provider labs](labs-multi-provider), the containers are started before the virtual machines, so the **post_start_clab** hook cannot check the virtual machines. Use the **post_start_lab** hook to check all lab devices.
+```
+
 (dev-cli-hooks-down)=
 ## netlab down Hooks
 

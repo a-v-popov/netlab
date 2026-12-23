@@ -52,10 +52,17 @@ These links are *lan* links using a Linux bridge:
 * Links using a user-specified [**bridge**](links-bridge)
 * Two-node links when the **defaults.providers.libvirt.p2p_bridge** parameter is set to *True*
 
-_netlab_ creates the Linux bridges for *lan* links between virtual machines and containers before starting the lab devices, and removes them when you stop the lab. The **bridge** attribute of these links is thus the name of a Linux bridge, not the name of a *libvirt* network.
+Links with an [uplink](libvirt-network-external) are also *lan* links. They use MACVTAP and macvlan interfaces attached to the uplink instead of a Linux bridge. Set the uplink with the **libvirt.uplink** attribute; _netlab_ copies it to the containers and rejects a **clab.uplink** attribute specified without it.
+
+_netlab_ creates the Linux bridges for *lan* links between virtual machines and containers before starting the lab devices, and removes them when you stop the lab. The **bridge** attribute of these links is thus the name of a Linux bridge, not the name of a *libvirt* network:
+
+* If the bridge already exists, _netlab_ uses it and does not remove it when you stop the lab.
+* To use an existing *libvirt* network, set the **bridge** attribute to the network name and **libvirt.permanent** to **True**. _netlab_ connects the containers to the Linux bridge of that network. The network must exist before you start the lab.
 
 ```{warning}
 The virtual machines are connected to interfaces created by *containerlab*. If you recreate the containers (for example, with **containerlab deploy \-\-reconfigure**) while the virtual machines are running, the *p2p* links between them stop working. Restart the whole lab with **netlab down** followed by **netlab up**.
+
+**netlab up \-\-snapshot** does not restart the containers when some virtual machines connected to them are already running. It stops with an error if those virtual machines have lost their links with the containers.
 
 If you stop and start a virtual machine without using **netlab up** (rebooting it is fine), it gets new MACVTAP interfaces. That works for virtual machines using *virtio* network interfaces, as they tell the MACVTAP interfaces which multicast packets they want to receive. Other virtual machines (for example, those using *e1000* network interfaces) rely on **netlab up** to enable the reception of all multicast packets; after such a restart, routing protocols and LACP stop working on their *p2p* links with containers.
 ```
@@ -63,4 +70,9 @@ If you stop and start a virtual machine without using **netlab up** (rebooting i
 (multi-provider-static)=
 ### Static Addresses
 
-The nodes connected to *p2p* links get their addresses [in a different way](links-default-pools) than the nodes connected to *lan* links. If you use a static address on one end of a link between a virtual machine and a container, the address _netlab_ assigns to the other end could be the same, resulting in a *duplicate address* error. To fix that error, specify static addresses on both ends of the link, set the link **type** to **lan**, or set the **prefix.allocation** link attribute to **id_based**.
+The nodes connected to *p2p* links get their addresses [in a different way](links-default-pools) than the nodes connected to *lan* links. If you use a static address on one end of a link between a virtual machine and a container, the address _netlab_ assigns to the other end could be the same, resulting in a *duplicate address* error. To fix that error, use one of these options:
+
+* Specify static addresses on both ends of the link.
+* Set the **prefix.allocation** link attribute to **sequential** to assign addresses in the order the nodes are listed on the link.
+* Set the **prefix.allocation** link attribute to **id_based** if the link prefix is large enough for the node IDs (the default /30 prefix usually is not).
+* Set the link **type** to **lan** to get the addresses assigned by earlier _netlab_ releases. LACP does not work on such a link.

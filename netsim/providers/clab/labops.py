@@ -19,7 +19,16 @@ from ...utils import linuxbridge, log, strings
 def use_ovs_bridge( topology: Box ) -> bool:
   return topology.defaults.providers.clab.bridge_type == "ovs-bridge"
 
-def create_linux_bridge( brname: str ) -> bool:
+'''
+get_bridge_owner: Get the value used to mark the bridges created by this lab
+
+The user can connect lab devices to existing bridges. The mark (interface alias on Linux bridges,
+external ID on OVS bridges) tells 'netlab down' which bridges it can remove.
+'''
+def get_bridge_owner( topology: Box ) -> str:
+  return f'netlab:{topology.name}'
+
+def create_linux_bridge( brname: str, owner: str ) -> bool:
   if linuxbridge.bridge_exists(brname) and not is_dry_run():
     log.print_verbose(f'Linux bridge {brname} already exists, skipping')
     return True
@@ -31,15 +40,22 @@ def create_linux_bridge( brname: str ) -> bool:
   log.print_verbose( f"Created Linux bridge '{brname}': {status}" )
 
   status = external_commands.run_command(
-      ['sudo','ip','link','set','dev',brname,'up'],check_result=True,return_stdout=True)
-  if status is False:
+      ['sudo','ip','link','set','dev',brname,'up','alias',owner],check_result=True,return_stdout=True)
+  if status is False:                                       # We could not mark the new bridge as ours
+    external_commands.run_command(                          # ... so we have to remove it right now
+      ['sudo','ip','link','del','dev',brname],check_result=True,return_stdout=True)
     return False
   log.print_verbose( f"Enable Linux bridge '{brname}': {status}" )
 
-  status = linuxbridge.configure_bridge_forwarding(brname)
-  return status
+  if not linuxbridge.configure_bridge_forwarding(brname):   # Not fatal: the bridge works, but drops LLDP packets
+    log.warning(text=f'Cannot set forwarding mask on Linux bridge {brname}',module='clab')
+  return True
 
-def destroy_linux_bridge( brname: str ) -> bool:
+def destroy_linux_bridge( brname: str, owner: str ) -> bool:
+  if linuxbridge.bridge_owner(brname) != owner:
+    log.print_verbose(f"Linux bridge '{brname}' does not exist or was not created by this lab, skipping")
+    return True
+
   status = external_commands.run_command(
       ['sudo','ip','link','del','dev',brname],check_result=True,return_stdout=True)
   if status is False:
@@ -80,16 +96,31 @@ def check_ovs_installation() -> None:
 
   _OVS_OK = True
 
-def create_ovs_bridge( brname: str ) -> bool:
+def create_ovs_bridge( brname: str, owner: str ) -> bool:
   check_ovs_installation()
+  if not is_dry_run():
+    status = external_commands.run_command(
+        ['sudo','ovs-vsctl','br-exists',brname],check_result=True,return_exitcode=True)
+    if status == 0 and status is not False:                 # Exit code 0: exists, 2: does not exist
+      log.print_verbose(f'OVS bridge {brname} already exists, skipping')
+      return True
+
   status = external_commands.run_command(
-      ['sudo','ovs-vsctl','add-br',brname],check_result=True,return_stdout=True)
+      ['sudo','ovs-vsctl','add-br',brname,'--','br-set-external-id',brname,'netlab',owner],
+      check_result=True,return_stdout=True)
   if status is False:
     return False
   log.print_verbose( f"Create OVS bridge '{brname}': {status}" )
   return True
 
-def destroy_ovs_bridge( brname: str ) -> bool:
+def destroy_ovs_bridge( brname: str, owner: str ) -> bool:
+  br_owner = external_commands.run_command(
+      ['sudo','ovs-vsctl','br-get-external-id',brname,'netlab'],
+      check_result=True,ignore_errors=True,return_stdout=True)
+  if not is_dry_run() and (not isinstance(br_owner,str) or br_owner.strip() != owner):
+    log.print_verbose(f"OVS bridge '{brname}' does not exist or was not created by this lab, skipping")
+    return True
+
   status = external_commands.run_command(
       ['sudo','ovs-vsctl','del-br',brname],check_result=True,return_stdout=True)
   if status is False:
